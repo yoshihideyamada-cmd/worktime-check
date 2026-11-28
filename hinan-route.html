@@ -47,20 +47,21 @@
 
 <div class="card">
   <div style="margin-bottom:10px">
-    <label>現場名または住所</label><input type="text" id="siteQ" placeholder="例: 名古屋平和ビル / 名古屋市中区栄3-1-1">
+    <label>施設名・現場名または住所</label><input type="text" id="siteQ" placeholder="例: 名古屋平和ビル / 名古屋市中区栄3-1-1">
   </div>
-  <div class="note" style="margin-bottom:10px">現場名か住所を入れてください。入力内容から住所か現場名かを自動で判別します(住所の方が位置の精度が高くなります)。最寄りの避難場所(国の指定避難所・指定緊急避難場所と、市町村が独自に指定した津波一時避難場所など)を自動で選びます。</div>
+  <div class="note" style="margin-bottom:10px">現場名または住所から、近くの避難施設を検索します。施設の区分と対応する災害は、検索結果で確認できます。</div>
   <details style="margin-bottom:10px;font-size:12px;color:#6b7280">
     <summary style="cursor:pointer">判定を手動で変える(通常は不要)</summary>
     <select id="override" style="margin-top:6px;max-width:340px">
       <option value="auto">自動判定</option>
-      <option value="onsite">当現場が避難所(ルートなし)</option>
+      <option value="onsite">敷地内で避難（手動・ルートなし）</option>
       <option value="route">近隣へ避難(ルートを表示)</option>
       <option value="wait">現地待機(病院・施設の避難計画による)</option>
     </select>
   </details>
   <div class="btns">
     <button id="goBtn">検索・ルート図を作成</button>
+    <button id="currentBtn" class="sub" type="button">現在地で検索</button>
     <span id="status"></span>
   </div>
 </div>
@@ -96,7 +97,7 @@
   データ: 指定避難所・指定緊急避難場所データ(国土地理院)+愛知県 指定緊急避難場所一覧のうち国のデータに未収録の分(住所から位置を推定)+市町村が独自に指定した避難場所/位置検索: 国土地理院・OpenStreetMap(現場名のみの場合)/地図: 地理院タイル(淡色・標準・写真)・OpenStreetMap/徒歩経路: OpenStreetMap contributors・Valhalla(FOSSGIS公開サーバー、1リクエスト/秒まで)。<br>
   検索対象は愛知県・岐阜県・三重県・静岡県です(住所に県名が無ければ、市町村名から県を判別して補います。判別できないときは愛知県として検索します)。<br>
   岐阜県・三重県・静岡県は国のデータに加え、岐阜市・三重県7市町(桑名市・木曽岬町・朝日町・鈴鹿市・津市・名張市・尾鷲市)の一覧と<a href="https://www.bousai-portal.pref.shizuoka.jp/refuge-list" target="_blank" rel="noopener">静岡県防災ポータルの避難所一覧</a>のうち、国のデータに無いものを収録しています。愛知県の公式一覧: <a href="https://www.pref.aichi.jp/uploaded/attachment/593307.pdf" target="_blank" rel="noopener">指定緊急避難場所一覧(PDF・2025年4月1日時点)</a><br>
-  避難場所は市町村が登録・公開同意したデータのみです。「現地」「病院」の自動判定は目安なので、必ず現場の避難計画で確認してください。
+  地理院の掲載情報は市町村が登録・公開同意したデータです。災害別の指定・利用条件と経路の危険箇所は、<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">自治体のハザードマップ</a>などで確認してください。
 </div>
 
 <script src="hinan-pref.js"></script>
@@ -208,13 +209,14 @@ function makePdf(jpeg, imgW, imgH) {
 }
 // 市町村独自データ1件 → 避難場所オブジェクト(g: 現場の位置)
 function toExtraShelter(e, g) {
+  if (e.lat == null || e.lon == null || e.lat === '' || e.lon === '') return null;
   const lat = +e.lat, lon = +e.lon;
   if (!isFinite(lat) || !isFinite(lon) || !e.name) return null;
   const kind = e.type || '市町村指定の避難場所';
-  return { name: e.name, address: e.address || '', lat, lon, hz: new Set([kind]), kind, extra: !e.official, official: !!e.official,
+  return { approximate: !/静岡県防災ポータル/.test(e.source || '') || /推定|仮登録/.test(e.note || ''), name: e.name, address: e.address || '', lat, lon, hz: new Set([kind]), kind, extra: !e.official, official: !!e.official,
            town: e.town || '', src: e.source || '', note: e.note || '', dist: haversine(g.lat, g.lon, lat, lon) };
 }
-function typeOf(s) { return s.extra ? s.kind : typeLabel(s.hz); }
+function typeOf(s) { return s.kind || typeLabel(s.hz); }
 function typeLabel(hz) {   // hz: Set(ラベル)
   const arr = [...hz], sih = arr.includes('指定避難所'), emg = arr.some(x => x !== '指定避難所');
   return sih && emg ? '指定避難所・指定緊急避難場所' : sih ? '指定避難所' : '指定緊急避難場所';
@@ -282,7 +284,7 @@ async function osmSearch(q) {
   if (!r.ok) throw new Error('施設名検索に失敗しました(HTTP ' + r.status + ')');
   const j = (await r.json()).filter(x => inArea(+x.lat, +x.lon) && PREF_NAMES.some(p => String(x.display_name).includes(p)));
   if (!j.length) return null;
-  return { lat: +j[0].lat, lon: +j[0].lon, title: j[0].display_name, count: 1, source: 'OpenStreetMap' };
+  return { lat: +j[0].lat, lon: +j[0].lon, title: j[0].display_name, count: j.length, source: 'OpenStreetMap' };
 }
 // 住所があれば住所で、なければ現場名で位置を探す(どちらか一方でOK)。愛知県・岐阜県・三重県・静岡県に限定
 async function geocodeAny(name, addr) {
@@ -302,13 +304,13 @@ async function geocodeAny(name, addr) {
 
 // 避難場所の取得(地理院 指定緊急避難場所データ タイル)
 async function fetchShelters(lat, lon, radius) {
-  // 災害時の避難先: 指定避難所 + 指定緊急避難場所(全災害種別)をまとめて取得
+  // 指定避難所と全災害種別の指定緊急避難場所をまとめて取得する
   const layers = [{ key: 'sih', label: '指定避難所' }]
     .concat(HAZARDS.map(h => ({ key: 'skhb' + h.id, label: h.name })));
   // データはズーム10のタイル(約30km四方)のみ提供。検索範囲(半径)にかかるタイルだけ取得する
   const z = 10, dLat = radius / 111000, dLon = radius / (111000 * Math.cos(lat * Math.PI / 180));
   const [xa, ya] = lonLatToTile(lon - dLon, lat + dLat, z), [xb, yb] = lonLatToTile(lon + dLon, lat - dLat, z);
-  let anyOk = false;
+  let failed = 0;
   {
     const jobs = [];
     for (let tx = xa; tx <= xb; tx++) for (let ty = ya; ty <= yb; ty++)
@@ -317,35 +319,44 @@ async function fetchShelters(lat, lon, radius) {
     const got = await Promise.all(jobs.map(async job => {
       try {
         const r = await fetch(job.url);
-        if (r.status === 404) { anyOk = true; return []; }
-        if (!r.ok) return [];
-        anyOk = true;
+        if (r.status === 404) return [];
+        if (!r.ok) throw new Error('HTTP ' + r.status);
         const j = await r.json();
-        return (j.features || []).map(f => ({ f, L: job.L }));
-      } catch (e) { return []; }
+        if (j.type !== 'FeatureCollection' || !Array.isArray(j.features)) throw new Error('Invalid GeoJSON');
+        return j.features.map(f => ({ f, L: job.L }));
+      } catch (e) { failed++; return []; }
     }));
     const list = [];
     for (const arr of got) for (const { f, L } of arr) {
-      if (!f.geometry || f.geometry.type !== 'Point') continue;
+      if (f?.geometry?.type !== 'Point' || !Array.isArray(f.geometry.coordinates)) continue;
       const p = f.properties || {};
       const [lo, la] = f.geometry.coordinates;
+      if (!Number.isFinite(la) || !Number.isFinite(lo)) continue;
       list.push({ name: p.name || p['施設・場所名'] || '(名称なし)', address: p.address || p['住所'] || '',
                   lat: la, lon: lo, hz: new Set([L.label]) });
     }
-    if (list.length) return dedupeShelters(list.filter(s => haversine(lat, lon, s.lat, s.lon) <= radius));
+    return { shelters: dedupeShelters(list.filter(s => haversine(lat, lon, s.lat, s.lon) <= radius)),
+      availability: failed === jobs.length ? 'failed' : failed ? 'partial' : 'ok' };
   }
-  if (!anyOk) throw new Error('避難場所データを取得できませんでした(通信できない、またはデータ提供URLが変わった可能性)。');
-  return [];
 }
 
+let nextWalkRequest = 0;
 async function walkRoute(a, b) {
+  const now = Date.now();
+  const start = Math.max(now, nextWalkRequest);
+  nextWalkRequest = start + 1100;
+  if (start > now) await sleep(start - now);
   const q = { locations: [{ lat: a.lat, lon: a.lon }, { lat: b.lat, lon: b.lon }],
               costing: 'pedestrian', directions_options: { units: 'kilometers', language: 'ja-JP' } };
   const r = await fetch('https://valhalla1.openstreetmap.de/route?json=' + encodeURIComponent(JSON.stringify(q)));
   if (!r.ok) throw new Error('経路検索に失敗(HTTP ' + r.status + ')');
   const j = await r.json();
-  const leg = j.trip.legs[0];
-  return { shape: decodePolyline(leg.shape, 6), meters: j.trip.summary.length * 1000, sec: j.trip.summary.time };
+  const shape = decodePolyline(j.trip.legs[0].shape, 6);
+  const { length, time } = j.trip.summary;
+  if (shape.length < 2 || !shape.every(point => point.every(Number.isFinite)) ||
+      !Number.isFinite(length) || length <= 0 || !Number.isFinite(time) || time <= 0)
+    throw new Error('徒歩経路データを確認できません');
+  return { shape, meters: length * 1000, sec: time };
 }
 
 // ---------- 地図画像 ----------
@@ -395,10 +406,6 @@ async function drawMap(site, others, best, onsite) {
       best.route.shape.forEach(([la, lo], i) => { const [x, y] = P(la, lo); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
       ctx.stroke();
     }
-  } else if (best && !onsite) {
-    const [ax, ay] = P(site.lat, site.lon), [bx, by] = P(best.s.lat, best.s.lon);
-    ctx.setLineDash([10, 8]); ctx.lineWidth = 4; ctx.strokeStyle = '#1f5fbf';
-    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); ctx.setLineDash([]);
   }
   const label = (txt, x, y, color) => {
     ctx.font = 'bold 22px Meiryo, "Yu Gothic", sans-serif';
@@ -417,7 +424,7 @@ async function drawMap(site, others, best, onsite) {
     const close = Math.hypot(x - sx0, y - sy0) < 40;   // 現場とほぼ同じ位置なら、避難場所の名前は下側に出す
     marker(x, y, '避', '#1f5fbf'); label(best.s.name, x, y + (close ? 40 : 0), '#1f3a8a');
   }
-  const [sx, sy] = P(site.lat, site.lon); marker(sx, sy, '現', '#dc2626'); label(site.name || '現場', sx, sy, '#991b1b');
+  const [sx, sy] = P(site.lat, site.lon); marker(sx, sy, '起', '#dc2626'); label(site.name || '検索地点', sx, sy, '#991b1b');
   ctx.font = '11px sans-serif'; ctx.fillStyle = 'rgba(255,255,255,.85)';
   const att = '地図: ' + BASEMAPS[baseKey()].att + ' / 経路: OpenStreetMap contributors, Valhalla';
   const tw = ctx.measureText(att).width; ctx.fillRect(W - tw - 10, H - 18, tw + 8, 16);
@@ -432,83 +439,89 @@ function drawMemo() {
   if (!baseCv) return;
   ctx.drawImage(baseCv, 0, 0);
   schedulePrintRefresh();
+  if (state) {
+    const notices = resultWarnings();
+    const top = cv.height - 26 - notices.length * 24;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(10, top, cv.width - 20, notices.length * 24);
+    ctx.fillStyle = '#111827';
+    ctx.font = 'bold 18px Meiryo, sans-serif';
+    ctx.textBaseline = 'top';
+    notices.forEach((notice, i) => ctx.fillText(notice, 16, top + 4 + i * 24, cv.width - 32));
+    ctx.textBaseline = 'alphabetic';
+  }
   const lines = $('memo').value.split('\n').filter(l => l.trim() !== '');
   if (!lines.length) return;
   const fs = 24, lh = 36, padX = 16, padY = 12;
   ctx.font = `bold ${fs}px Meiryo, "Yu Gothic", sans-serif`;
-  const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + padX * 2;
+  const w = Math.min(cv.width - 32, Math.max(...lines.map(l => ctx.measureText(l).width)) + padX * 2);
   const h = lines.length * lh + padY * 2 - 6;
   const x = 16, y = 16;
   ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.fillRect(x, y, w, h);
   ctx.lineWidth = 3; ctx.strokeStyle = '#1f2937'; ctx.strokeRect(x, y, w, h);
   ctx.fillStyle = '#111827'; ctx.textBaseline = 'top';
-  lines.forEach((l, i) => ctx.fillText(l, x + padX, y + padY + i * lh));
+  lines.forEach((l, i) => ctx.fillText(l, x + padX, y + padY + i * lh, w - padX * 2));
   ctx.textBaseline = 'alphabetic';
 }
 
 // ---------- メイン処理 ----------
 function fmtDist(m) { return m >= 1000 ? (m / 1000).toFixed(2) + ' km' : Math.round(m) + ' m'; }
 
-async function run() {
+function currentLocation() {
+  if (!window.isSecureContext || !navigator.geolocation) {
+    return Promise.reject(new Error('現在地検索はHTTPS対応のブラウザで利用できます。住所でも検索できます。'));
+  }
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      const { latitude: lat, longitude: lon, accuracy } = coords;
+      if (!inArea(lat, lon)) {
+        reject(new Error('現在地が検索対象の4県の範囲外です。住所で検索してください。'));
+        return;
+      }
+      resolve({ lat, lon, accuracy, title: '現在地', source: '端末の位置情報', count: 1, current: true });
+    }, error => {
+      const reason = error.code === 1 ? '位置情報の利用が許可されていません。' :
+        error.code === 3 ? '現在地の取得がタイムアウトしました。' : '現在地を取得できませんでした。';
+      reject(new Error(reason + '端末の設定を確認するか、住所で検索してください。'));
+    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
+  });
+}
+
+async function run(useCurrentLocation = false) {
+  if ($('goBtn').disabled) return;
   // 入力欄は1つ。住所らしければ住所として(見つからなければ現場名として)、それ以外は現場名として検索する
   const q = $('siteQ').value.trim();
-  if (!q) { setStatus('現場名か住所を入力してください'); return; }
-  const isAddr = looksLikeAddress(q);
-  const name = isAddr ? '' : q, addr = isAddr ? q : '';
-  const topN = 5, routeN = 3, ov = $('override').value;   // 候補は5件表示、最初に徒歩ルートを調べるのは近い3件
-  $('goBtn').disabled = true; $('result').classList.add('hidden'); $('copyMsg').textContent = '';
+  if (!q && !useCurrentLocation) { setStatus('現場名か住所を入力してください'); return; }
+  const isAddr = !useCurrentLocation && looksLikeAddress(q);
+  const name = useCurrentLocation ? '現在地' : isAddr ? '' : q;
+  const addr = isAddr ? q : '';
+  const ov = $('override').value;
+  state = null;
+  lastDraw = null;
+  clearTimeout(printTimer);
+  if ($('printArea')) $('printArea').replaceChildren();
+  $('goBtn').disabled = true; $('currentBtn').disabled = true; $('result').classList.add('hidden'); $('copyMsg').textContent = '';
   try {
-    setStatus('現場の位置を検索中…');
-    const g = isAddr ? await geocodeAny(q, q) : await geocodeAny(q, '');
-    const site = { name, address: addr || g.title, lat: g.lat, lon: g.lon };
+    setStatus(useCurrentLocation ? '現在地を取得中…' : '入力した地点を検索中…');
+    const g = useCurrentLocation ? await currentLocation() : await geocodeAny(q, isAddr ? q : '');
+    const site = { name, address: useCurrentLocation ? '' : addr || g.title, lat: g.lat, lon: g.lon };
     setStatus('避難場所データを取得中…');
-    let shelters = [];
-    for (const radius of [2000, 4000]) {      // 約2km以内で見つからなければ約4kmまで広げる
-      shelters = await fetchShelters(g.lat, g.lon, radius);
-      shelters.forEach(s => s.dist = haversine(g.lat, g.lon, s.lat, s.lon));
-      shelters = shelters.filter(s => s.dist <= radius).sort((a, b) => a.dist - b.dist);
-      if (shelters.length) break;
-    }
-    // 市町村が独自に指定している避難場所(津波一時避難場所など。国のデータに無いもの)を合わせて最寄りを探す
+    const { shelters, availability } = await fetchShelters(g.lat, g.lon, 4000);
+    shelters.forEach(s => { s.dist = haversine(g.lat, g.lon, s.lat, s.lon); });
     const extras = loadExtras().map(e => toExtraShelter(e, g)).filter(s => s && s.dist <= 4000);
-    shelters = shelters.concat(extras).sort((a, b) => a.dist - b.dist);
-    const nearest = shelters[0] || null;
-    // 最寄りだけでなく、近くの全候補から「現場と同一地点/同名」のものを探す
-    // 住所から位置を推定したデータ(愛知県一覧の補完分)は位置が粗いので、名称一致のときだけ「当現場」とみなす
-    const onsiteHit = shelters.find(s => s.official ? (s.dist <= 300 && nameMatch(name, s.name)) : judgeOnSite(name, s)) || null;
-
-    // 判定
-    const hosp = isHospitalName(name);
-    let mode = ov;
-    let basis = '手動指定';
-    if (ov === 'auto') {
-      if (onsiteHit) { mode = 'onsite'; basis = '自動判定: 現場が避難所と同一地点(または名称一致)'; }
-      else { mode = 'route'; basis = '自動判定: 近隣の避難場所へ避難' + (hosp ? '(現場名から病院と推定。現地待機・垂直避難の方針がないか要確認)' : ''); }
-    }
-
-    // 経路(近隣避難のとき)
-    const cands = shelters.slice(0, topN).map(s => ({ s, route: null }));
-    if (mode === 'route' || mode === 'wait') {
-      if (mode === 'route') {
-        const n = Math.min(routeN, cands.length);
-        for (let i = 0; i < n; i++) {
-          setStatus(`徒歩ルートを検索中… (${i + 1}/${n})`);
-          try { cands[i].route = await walkRoute(site, cands[i].s); } catch (e) { cands[i].err = e.message; }
-          if (i < n - 1) await sleep(1100);
-        }
-      }
-    }
-    const withRoute = cands.filter(c => c.route);
+    const nearby = shelters.concat(extras).sort((a, b) => a.dist - b.dist);
+    const cands = nearby.slice(0, 5).map(s => ({ s, route: null, canRoute: !s.approximate }));
+    const mode = ov === 'auto' ? 'route' : ov;
     let best = null;
     if (mode === 'route') {
-      best = withRoute.length ? withRoute.sort((a, b) => a.route.meters - b.route.meters)[0] : (cands[0] || null);
-      // 並びを徒歩距離順に
-      cands.sort((a, b) => (a.route ? a.route.meters : 1e9 + a.s.dist) - (b.route ? b.route.meters : 1e9 + b.s.dist));
-    } else if (mode === 'onsite' && (onsiteHit || nearest)) {
-      best = { s: onsiteHit || nearest, route: null };
+      best = cands[0] || null;
+      if (best?.canRoute) {
+        setStatus('徒歩ルートを検索中…');
+        try { best.route = await walkRoute(site, best.s); } catch (e) { best.err = e.message; }
+      }
     }
-
-    state = { site, mode, basis, hosp, g, cands, best, nearest, near300: shelters.filter(s => s.dist <= 300) };
+    state = { site, mode, g, cands, best, availability,
+      near300: nearby.filter(s => s.dist <= 300) };
     render();
     $('memo').value = memoText();
     setStatus('地図を描画中…');
@@ -518,48 +531,70 @@ async function run() {
     setStatus('完了');
   } catch (e) {
     setStatus('エラー: ' + e.message);
-  } finally { $('goBtn').disabled = false; }
+  } finally { $('goBtn').disabled = false; $('currentBtn').disabled = false; }
+}
+
+function facilityUse(s) {
+  if (s.kind) {
+    if (/津波一次避難場所|津波避難ビル/.test(s.kind)) return '津波向け（自治体資料・利用条件を確認）';
+    if (s.kind === '指定避難所' || s.kind === '避難所') return '一時滞在先（緊急避難の災害指定は未確認）';
+    return '対応災害は自治体資料で確認';
+  }
+  const hazards = [...s.hz].filter(label => label !== '指定避難所');
+  return hazards.length ? '対応災害：' + hazards.join('・') : '一時滞在先（指定避難所）';
+}
+
+function resultWarnings() {
+  const { mode, best, availability, g } = state;
+  const warnings = [];
+  if (availability !== 'ok') warnings.push(availability === 'failed' ?
+    '地理院データ取得失敗。自治体の最新資料を確認してください。' :
+    '地理院データの一部を取得できません。自治体の最新資料を確認してください。');
+  if (mode !== 'route') return [...warnings, resultText()];
+  if (!best) {
+    if (availability === 'ok') warnings.push('約4 km以内の取得済みデータに該当施設なし。自治体の最新資料を確認してください。');
+    return warnings;
+  }
+  if (g.current) warnings.push('現在地の精度目安：約' + Math.round(g.accuracy) + ' m。地図で位置を確認してください。');
+  else if (g.byName || g.count > 1) warnings.push('検索地点が正しいか確認してください。');
+  if (best.s.approximate) warnings.push('施設位置は推定または精度不明です。自治体の資料で確認してください。');
+  warnings.push(facilityUse(best.s));
+  warnings.push('災害時の利用可否は自治体の最新資料で確認してください。');
+  if (best.route) warnings.push('経路は平常時の目安です。入口や危険箇所は自治体のハザードマップ等で確認してください。');
+  else warnings.push('徒歩経路未表示');
+  return warnings;
 }
 
 function resultText() {
-  const { site, mode, best } = state;
-  if (mode === 'onsite' && best && best.s.extra) return `当現場(敷地内)の${best.s.kind}へ避難(${best.s.name})`;
-  if (mode === 'onsite') return `当現場が${best ? typeOf(best.s) : '避難所'}です${best ? '(' + best.s.name + ')' : ''}`;
-  if (mode === 'wait') return '現地待機(病院・施設の避難計画による)';
-  if (!best) return '近隣に該当する避難所なし(要確認)';
-  const r = best.route;
-  const dist = r ? fmtDist(r.meters) : '直線 ' + fmtDist(best.s.dist);
-  const min = r ? Math.max(1, Math.round(r.sec / 60)) : Math.max(1, Math.round(best.s.dist / 80));
-  return `${best.s.name}(${best.s.address}) 徒歩約${min}分 ${dist}`;
+  const { mode, best, availability } = state;
+  if (mode === 'onsite') return '敷地内で避難（手動設定・現地の避難計画を確認）';
+  if (mode === 'wait') return '現地待機（施設・現場の避難計画を確認）';
+  if (!best) return availability === 'ok' ? '約4 km以内の取得済みデータに該当施設なし' : 'データ取得が不完全のため避難施設を確認できません';
+  const { s, route } = best;
+  const meters = route ? '徒歩約' + Math.max(1, Math.round(route.sec / 60)) + '分 ' + fmtDist(route.meters)
+    : '直線 ' + fmtDist(s.dist) + '（徒歩経路未表示）';
+  return typeOf(s) + '　' + s.name + (s.address ? '（' + s.address + '）' : '') + '　' + meters;
 }
 
-// 地図メモ欄の自動文言: 現場名 / 避難所の種別・名称・徒歩 / 避難所の場所(住所)
 function memoText() {
-  const { site, mode, best } = state;
-  const l1 = `現場名　${site.name || site.address || '(未入力)'}`;
-  if (mode === 'onsite' && best && best.s.extra) return `${l1}\n${best.s.kind}　${best.s.name}(当現場の敷地内)`;
-  if (mode === 'onsite') return `${l1}\n当現場が${best ? typeOf(best.s) : '避難所'}です(避難ルートなし)`;
-  if (mode === 'wait') return `${l1}\n避難先　現地待機(避難計画による)`;
-  if (!best) return `${l1}\n避難所　該当なし(要確認)`;
-  const r = best.route;
-  const min = r ? Math.max(1, Math.round(r.sec / 60)) : Math.max(1, Math.round(best.s.dist / 80));
-  const walk = r ? '徒歩約' + min + '分' : '徒歩約' + min + '分(直線距離からの目安)';
-  return `${l1}\n${typeOf(best.s)}　${best.s.name}　${walk}\n場所　${best.s.address || '(住所データなし)'}`;
+  const { site, best } = state;
+  return '検索地点　' + (site.name || site.address) + '\n' + resultText() +
+    (best?.s.src ? '\n出典　' + best.s.src : '');
 }
 
 function render() {
-  const { site, mode, basis, hosp, g, cands, best } = state;
-  const badge = mode === 'onsite' ? '<span class="badge b-ok">現地避難</span>'
+  const { mode, g, cands, best } = state;
+  const badge = mode === 'onsite' ? '<span class="badge b-warn">敷地内避難（手動）</span>'
               : mode === 'wait' ? '<span class="badge b-warn">現地待機(要確認)</span>'
-              : '<span class="badge b-info">近隣へ避難</span>';
-  $('judge').innerHTML = badge + `<b>${resultText().replace(/</g, '&lt;')}</b><div class="note">${basis}</div>`;
-  $('geoInfo').textContent = `${g.byName ? '現場名' : '住所'}から検索した位置(${g.source}): ${g.title}(${g.lat.toFixed(5)}, ${g.lon.toFixed(5)})` +
+              : '<span class="badge b-info">近くの避難施設</span>';
+  $('judge').innerHTML = badge + `<b>${resultText().replace(/</g, '&lt;')}</b><div class="note">${resultWarnings().map(esc).join('<br>')}</div>`;
+  $('geoInfo').textContent = `${g.current ? '現在地' : g.byName ? '現場名から検索した位置' : '住所から検索した位置'}(${g.source}): ${g.title}(${g.lat.toFixed(5)}, ${g.lon.toFixed(5)})` +
     (g.byName ? ' ※現場名のみで検索したため、位置が正しいか地図で確認してください。' : '') +
     (g.count > 1 ? ` ※他に${g.count - 1}件の候補あり。位置が違う場合は番地まで入れて再検索してください。` : '');
   const n3 = state.near300;
   $('nearInfo').textContent = n3.length
-    ? '現場から300m以内の登録施設: ' + n3.map(s => `${s.name}(${Math.round(s.dist)}m)`).join('、')
-    : '現場から300m以内に、指定避難所・指定緊急避難場所として登録された施設はありません(データ上、現場自体は避難所として登録されていません)。';
+    ? '検索地点から300 m以内の該当施設: ' + n3.map(s => `${s.name}(${Math.round(s.dist)}m)`).join('、')
+    : '300 m以内の該当施設は取得済みデータから確認できません。';
   let rows = '';
   if (cands.length) {
     const isSel = c => !!best && mode !== 'wait' && (c === best || c.s === best.s);
@@ -568,32 +603,35 @@ function render() {
       <td>${esc(c.s.name)}</td><td>${esc(c.s.address)}</td>
       <td>${fmtDist(c.s.dist)}</td>
       <td>${c.route ? fmtDist(c.route.meters) + '(約' + Math.max(1, Math.round(c.route.sec / 60)) + '分)' : (c.err ? '取得失敗' : '—')}</td>
-      <td>${[...c.s.hz].map(esc).join('・')}${c.s.extra || c.s.official ? '<div class="note">' + esc((c.s.official ? '' : (c.s.town ? c.s.town + 'の独自指定 / ' : '市町村の独自指定 / ')) + (c.s.src ? '出典: ' + c.s.src : '') + (c.s.note ? ' / ' + c.s.note : '')) + '</div>' : ''}</td>
+      <td>${esc(typeOf(c.s))} / ${esc(facilityUse(c.s))}${c.s.approximate ? ' / 位置要確認' : ''}${c.s.extra || c.s.official ? '<div class="note">' + esc((c.s.official ? '' : (c.s.town ? c.s.town + 'の独自指定 / ' : '市町村の独自指定 / ')) + (c.s.src ? '出典: ' + c.s.src : '') + (c.s.note ? ' / ' + c.s.note : '')) + '</div>' : ''}</td>
       <td>${isSel(c) ? '<span class="badge b-info">表示中</span>' : `<button class="sub pick" data-i="${i}" style="padding:4px 10px;font-size:12px;white-space:nowrap">この場所で作成</button>`}</td></tr>`).join('');
-  } else rows = '<tr><td colspan="7">約4km以内に該当する避難所データが見つかりませんでした。</td></tr>';
+  } else rows = `<tr><td colspan="7">${esc(resultText())}</td></tr>`;
   $('tbl').innerHTML = '<tr><th>順位</th><th>避難場所</th><th>住所</th><th>直線距離</th><th>徒歩(実距離)</th><th>種別・対応災害</th><th>ルート図</th></tr>' + rows;
 }
 // 候補の中から避難先を選び直す(徒歩ルートが未取得ならここで調べる)。地図・メモ・判定文も作り直す
 async function selectCand(i) {
-  const c = state && state.cands[i]; if (!c) return;
+  const c = state && state.cands[i]; if (!c || $('goBtn').disabled) return;
+  $('goBtn').disabled = true;
   document.querySelectorAll('#tbl .pick').forEach(b => b.disabled = true);
   try {
-    if (!c.route) {
+    if (!c.route && c.canRoute) {
       setStatus('徒歩ルートを検索中…');
       try { c.route = await walkRoute(state.site, c.s); c.err = null; } catch (e) { c.err = e.message; }
     }
-    state.best = c; state.mode = 'route'; state.basis = '候補から選択: ' + c.s.name;
+    state.best = c; state.mode = 'route';
     render(); $('memo').value = memoText();
     setStatus('地図を描画中…');
     await drawMap(state.site, state.cands.filter(x => x !== c), c, false); drawMemo();
     setStatus('完了');
   } catch (e) { setStatus('エラー: ' + e.message); render(); }
+  finally { $('goBtn').disabled = false; }
 }
 $('tbl').addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('.pick'); if (b && !b.disabled) selectCand(+b.dataset.i); });
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
 // ---------- コピー・保存 ----------
-$('goBtn').onclick = run;
+$('goBtn').onclick = () => run();
+$('currentBtn').onclick = () => run(true);
 $('copyImg').onclick = async () => {
   try {
     const blob = await new Promise(r => $('cv').toBlob(r, 'image/png'));
@@ -604,7 +642,7 @@ $('copyImg').onclick = async () => {
 $('copyTxt').onclick = async () => {
   if (!state) return;
   const { site, mode, best } = state;
-  const cells = [site.name, site.address, resultText()];
+  const cells = [site.name, site.address, [resultText(), ...resultWarnings()].join(' / ')];
   try { await navigator.clipboard.writeText(cells.join('\t')); $('copyMsg').textContent = '文字をコピーしました(現場名/住所/避難先をタブ区切り)。'; }
   catch (e) { $('copyMsg').textContent = 'コピーに失敗: ' + e.message; }
 };
@@ -686,12 +724,12 @@ function loadExtras() {
   return pref.concat(window.HINAN_REGION || [], window.HINAN_EXTRA || []);
 }
 
-$('siteQ').addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
+$('siteQ').addEventListener('keydown', e => { if (e.key === 'Enter' && !$('goBtn').disabled) run(); });
 
 // ブックマーク(避難ルート図くん)から開かれたとき: ?q=選択した文字 で自動検索する
 // 住所らしい文字(市区町村+番地など)なら住所欄、それ以外は現場名欄に入れる
 function looksLikeAddress(t) {
-  return /^(愛知県)?\S{1,6}?(市|郡|区|町|村)/.test(t) && /[0-9０-９]|丁目|番地|字|大字/.test(t);
+  return /^(愛知県|岐阜県|三重県|静岡県)?\S{1,6}?(市|郡|区|町|村)/.test(t) && /[0-9０-９]|丁目|番地|字|大字/.test(t);
 }
 (function autoStart() {
   const p = new URLSearchParams(location.search);
