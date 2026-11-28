@@ -49,14 +49,7 @@
   <div style="margin-bottom:10px">
     <label>施設名・現場名または住所</label><input type="text" id="siteQ" placeholder="例: 名古屋平和ビル / 名古屋市中区栄3-1-1">
   </div>
-  <div style="margin-bottom:10px">
-    <label for="hazard">探す避難施設</label>
-    <select id="hazard">
-      <option value="">近くの避難施設（災害別の絞り込みなし）</option>
-      <option value="sih">指定避難所（一時滞在先）</option>
-    </select>
-  </div>
-  <div class="note" style="margin-bottom:10px">自宅や現場の近くを調べられます。緊急避難先を調べる場合は、災害種別を選択してください。</div>
+  <div class="note" style="margin-bottom:10px">現場名または住所から、近くの避難施設を検索します。施設の区分と対応する災害は、検索結果で確認できます。</div>
   <details style="margin-bottom:10px;font-size:12px;color:#6b7280">
     <summary style="cursor:pointer">判定を手動で変える(通常は不要)</summary>
     <select id="override" style="margin-top:6px;max-width:340px">
@@ -231,13 +224,6 @@ function typeLabel(hz) {   // hz: Set(ラベル)
 
 // ---------- UI / ネットワーク ----------
 const $ = id => document.getElementById(id);
-for (const { id, name } of HAZARDS)
-  $('hazard').add(new Option(name + 'の指定緊急避難場所', id));
-function filterLabel(filter) {
-  if (!filter) return '災害別の絞り込みなし';
-  if (filter === 'sih') return '指定避難所（一時滞在先）';
-  return '対象災害：' + HAZARDS.find(h => h.id === filter).name;
-}
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let state = null;   // 直近の結果
 
@@ -316,11 +302,10 @@ async function geocodeAny(name, addr) {
 }
 
 // 避難場所の取得(地理院 指定緊急避難場所データ タイル)
-async function fetchShelters(lat, lon, radius, filter) {
-  // 一覧、指定避難所、個別災害の検索で取得対象を切り替える
+async function fetchShelters(lat, lon, radius) {
+  // 指定避難所と全災害種別の指定緊急避難場所をまとめて取得する
   const layers = [{ key: 'sih', label: '指定避難所' }]
-    .concat(HAZARDS.map(h => ({ key: 'skhb' + h.id, label: h.name })))
-    .filter(layer => !filter || layer.key === filter || layer.key === 'skhb' + filter);
+    .concat(HAZARDS.map(h => ({ key: 'skhb' + h.id, label: h.name })));
   // データはズーム10のタイル(約30km四方)のみ提供。検索範囲(半径)にかかるタイルだけ取得する
   const z = 10, dLat = radius / 111000, dLon = radius / (111000 * Math.cos(lat * Math.PI / 180));
   const [xa, ya] = lonLatToTile(lon - dLon, lat + dLat, z), [xb, yb] = lonLatToTile(lon + dLon, lat - dLat, z);
@@ -454,7 +439,7 @@ function drawMemo() {
   ctx.drawImage(baseCv, 0, 0);
   schedulePrintRefresh();
   if (state) {
-    const notices = [filterLabel(state.filter), ...resultWarnings()];
+    const notices = resultWarnings();
     const top = cv.height - 26 - notices.length * 24;
     ctx.fillStyle = '#fff';
     ctx.fillRect(10, top, cv.width - 20, notices.length * 24);
@@ -487,42 +472,32 @@ async function run() {
   if (!q) { setStatus('現場名か住所を入力してください'); return; }
   const isAddr = looksLikeAddress(q);
   const name = isAddr ? '' : q, addr = isAddr ? q : '';
-  const filter = $('hazard').value, ov = $('override').value;
+  const ov = $('override').value;
   state = null;
   lastDraw = null;
   clearTimeout(printTimer);
   if ($('printArea')) $('printArea').replaceChildren();
-  $('hazard').disabled = true;
   $('goBtn').disabled = true; $('result').classList.add('hidden'); $('copyMsg').textContent = '';
   try {
     setStatus('現場の位置を検索中…');
     const g = isAddr ? await geocodeAny(q, q) : await geocodeAny(q, '');
     const site = { name, address: addr || g.title, lat: g.lat, lon: g.lon };
     setStatus('避難場所データを取得中…');
-    const { shelters, availability } = await fetchShelters(g.lat, g.lon, 4000, filter);
+    const { shelters, availability } = await fetchShelters(g.lat, g.lon, 4000);
     shelters.forEach(s => { s.dist = haversine(g.lat, g.lon, s.lat, s.lon); });
     const extras = loadExtras().map(e => toExtraShelter(e, g)).filter(s => s && s.dist <= 4000);
-    const supplements = extras.filter(s => !filter ||
-      (filter === 'sih' && s.kind === '指定避難所') ||
-      (filter === '05' && /津波一次避難場所|津波避難ビル/.test(s.kind)));
-    const nearby = shelters.concat(supplements).sort((a, b) => a.dist - b.dist);
-    // 補完位置や自治体独自の施設は、近くの参考情報として残す。
-    const routable = nearby.filter(s => !s.approximate && (!filter || filter === 'sih' || !s.kind));
-    const displayed = [...new Set([...nearby.slice(0, 5), ...routable.slice(0, 3)])]
-      .sort((a, b) => a.dist - b.dist);
-    const cands = displayed.map(s => ({ s, route: null, canRoute: routable.includes(s) }));
+    const nearby = shelters.concat(extras).sort((a, b) => a.dist - b.dist);
+    const cands = nearby.slice(0, 5).map(s => ({ s, route: null, canRoute: !s.approximate }));
     const mode = ov === 'auto' ? 'route' : ov;
     let best = null;
     if (mode === 'route') {
-      const routeCands = cands.filter(c => c.canRoute).slice(0, 3);
-      for (const [i, c] of routeCands.entries()) {
-        setStatus(`徒歩ルートを検索中… (${i + 1}/${routeCands.length})`);
-        try { c.route = await walkRoute(site, c.s); } catch (e) { c.err = e.message; }
+      best = cands[0] || null;
+      if (best?.canRoute) {
+        setStatus('徒歩ルートを検索中…');
+        try { best.route = await walkRoute(site, best.s); } catch (e) { best.err = e.message; }
       }
-      const routed = routeCands.filter(c => c.route).sort((a, b) => a.route.meters - b.route.meters);
-      best = filter ? (routed[0] || routeCands[0] || cands[0] || null) : (cands[0] || null);
     }
-    state = { site, mode, g, cands, best, filter, availability,
+    state = { site, mode, g, cands, best, availability,
       near300: nearby.filter(s => s.dist <= 300) };
     render();
     $('memo').value = memoText();
@@ -533,11 +508,21 @@ async function run() {
     setStatus('完了');
   } catch (e) {
     setStatus('エラー: ' + e.message);
-  } finally { $('goBtn').disabled = false; $('hazard').disabled = false; }
+  } finally { $('goBtn').disabled = false; }
+}
+
+function facilityUse(s) {
+  if (s.kind) {
+    if (/津波一次避難場所|津波避難ビル/.test(s.kind)) return '津波向け（自治体資料・利用条件を確認）';
+    if (s.kind === '指定避難所' || s.kind === '避難所') return '一時滞在先（緊急避難の災害指定は未確認）';
+    return '対応災害は自治体資料で確認';
+  }
+  const hazards = [...s.hz].filter(label => label !== '指定避難所');
+  return hazards.length ? '対応災害：' + hazards.join('・') : '一時滞在先（指定避難所）';
 }
 
 function resultWarnings() {
-  const { mode, best, availability, filter, g } = state;
+  const { mode, best, availability, g } = state;
   const warnings = [];
   if (availability !== 'ok') warnings.push(availability === 'failed' ?
     '地理院データ取得失敗。自治体の最新資料を確認してください。' :
@@ -549,8 +534,8 @@ function resultWarnings() {
   }
   if (g.byName || g.count > 1) warnings.push('検索地点が正しいか確認してください。');
   if (best.s.approximate) warnings.push('施設位置は推定または精度不明です。自治体の資料で確認してください。');
-  if (!filter) warnings.push('緊急時の利用可否は災害ごとに確認してください。');
-  if (filter && best.s.extra) warnings.push('自治体の避難先（参考）。指定区分と利用条件を確認してください。');
+  warnings.push(facilityUse(best.s));
+  warnings.push('災害時の利用可否は自治体の最新資料で確認してください。');
   if (best.route) warnings.push('経路は平常時の目安です。入口や危険箇所は自治体のハザードマップ等で確認してください。');
   else warnings.push('徒歩経路未表示');
   return warnings;
@@ -574,11 +559,11 @@ function memoText() {
 }
 
 function render() {
-  const { mode, g, cands, best, filter } = state;
+  const { mode, g, cands, best } = state;
   const badge = mode === 'onsite' ? '<span class="badge b-warn">敷地内避難（手動）</span>'
               : mode === 'wait' ? '<span class="badge b-warn">現地待機(要確認)</span>'
               : '<span class="badge b-info">近くの避難施設</span>';
-  $('judge').innerHTML = badge + `<b>${resultText().replace(/</g, '&lt;')}</b><div class="note">${esc(filterLabel(filter))}</div><div class="note">${resultWarnings().map(esc).join('<br>')}</div>`;
+  $('judge').innerHTML = badge + `<b>${resultText().replace(/</g, '&lt;')}</b><div class="note">${resultWarnings().map(esc).join('<br>')}</div>`;
   $('geoInfo').textContent = `${g.byName ? '現場名' : '住所'}から検索した位置(${g.source}): ${g.title}(${g.lat.toFixed(5)}, ${g.lon.toFixed(5)})` +
     (g.byName ? ' ※現場名のみで検索したため、位置が正しいか地図で確認してください。' : '') +
     (g.count > 1 ? ` ※他に${g.count - 1}件の候補あり。位置が違う場合は番地まで入れて再検索してください。` : '');
@@ -594,7 +579,7 @@ function render() {
       <td>${esc(c.s.name)}</td><td>${esc(c.s.address)}</td>
       <td>${fmtDist(c.s.dist)}</td>
       <td>${c.route ? fmtDist(c.route.meters) + '(約' + Math.max(1, Math.round(c.route.sec / 60)) + '分)' : (c.err ? '取得失敗' : '—')}</td>
-      <td>${esc(typeOf(c.s))}${c.s.kind ? '' : ' / ' + [...c.s.hz].map(esc).join('・')}${c.s.approximate ? ' / 位置要確認' : ''}${c.s.extra || c.s.official ? '<div class="note">' + esc((c.s.official ? '' : (c.s.town ? c.s.town + 'の独自指定 / ' : '市町村の独自指定 / ')) + (c.s.src ? '出典: ' + c.s.src : '') + (c.s.note ? ' / ' + c.s.note : '')) + '</div>' : ''}</td>
+      <td>${esc(typeOf(c.s))} / ${esc(facilityUse(c.s))}${c.s.approximate ? ' / 位置要確認' : ''}${c.s.extra || c.s.official ? '<div class="note">' + esc((c.s.official ? '' : (c.s.town ? c.s.town + 'の独自指定 / ' : '市町村の独自指定 / ')) + (c.s.src ? '出典: ' + c.s.src : '') + (c.s.note ? ' / ' + c.s.note : '')) + '</div>' : ''}</td>
       <td>${isSel(c) ? '<span class="badge b-info">表示中</span>' : `<button class="sub pick" data-i="${i}" style="padding:4px 10px;font-size:12px;white-space:nowrap">この場所で作成</button>`}</td></tr>`).join('');
   } else rows = `<tr><td colspan="7">${esc(resultText())}</td></tr>`;
   $('tbl').innerHTML = '<tr><th>順位</th><th>避難場所</th><th>住所</th><th>直線距離</th><th>徒歩(実距離)</th><th>種別・対応災害</th><th>ルート図</th></tr>' + rows;
@@ -603,7 +588,6 @@ function render() {
 async function selectCand(i) {
   const c = state && state.cands[i]; if (!c || $('goBtn').disabled) return;
   $('goBtn').disabled = true;
-  $('hazard').disabled = true;
   document.querySelectorAll('#tbl .pick').forEach(b => b.disabled = true);
   try {
     if (!c.route && c.canRoute) {
@@ -616,7 +600,7 @@ async function selectCand(i) {
     await drawMap(state.site, state.cands.filter(x => x !== c), c, false); drawMemo();
     setStatus('完了');
   } catch (e) { setStatus('エラー: ' + e.message); render(); }
-  finally { $('goBtn').disabled = false; $('hazard').disabled = false; }
+  finally { $('goBtn').disabled = false; }
 }
 $('tbl').addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('.pick'); if (b && !b.disabled) selectCand(+b.dataset.i); });
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
@@ -633,7 +617,7 @@ $('copyImg').onclick = async () => {
 $('copyTxt').onclick = async () => {
   if (!state) return;
   const { site, mode, best } = state;
-  const cells = [site.name, site.address, [filterLabel(state.filter), resultText(), ...resultWarnings()].join(' / ')];
+  const cells = [site.name, site.address, [resultText(), ...resultWarnings()].join(' / ')];
   try { await navigator.clipboard.writeText(cells.join('\t')); $('copyMsg').textContent = '文字をコピーしました(現場名/住所/避難先をタブ区切り)。'; }
   catch (e) { $('copyMsg').textContent = 'コピーに失敗: ' + e.message; }
 };
@@ -716,7 +700,6 @@ function loadExtras() {
 }
 
 $('siteQ').addEventListener('keydown', e => { if (e.key === 'Enter' && !$('goBtn').disabled) run(); });
-$('hazard').addEventListener('change', () => { if ($('siteQ').value.trim()) run(); });
 
 // ブックマーク(避難ルート図くん)から開かれたとき: ?q=選択した文字 で自動検索する
 // 住所らしい文字(市区町村+番地など)なら住所欄、それ以外は現場名欄に入れる
