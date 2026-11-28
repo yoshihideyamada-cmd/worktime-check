@@ -61,6 +61,7 @@
   </details>
   <div class="btns">
     <button id="goBtn">検索・ルート図を作成</button>
+    <button id="currentBtn" class="sub" type="button">現在地で検索</button>
     <span id="status"></span>
   </div>
 </div>
@@ -466,22 +467,44 @@ function drawMemo() {
 // ---------- メイン処理 ----------
 function fmtDist(m) { return m >= 1000 ? (m / 1000).toFixed(2) + ' km' : Math.round(m) + ' m'; }
 
-async function run() {
+function currentLocation() {
+  if (!window.isSecureContext || !navigator.geolocation) {
+    return Promise.reject(new Error('現在地検索はHTTPS対応のブラウザで利用できます。住所でも検索できます。'));
+  }
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      const { latitude: lat, longitude: lon, accuracy } = coords;
+      if (!inArea(lat, lon)) {
+        reject(new Error('現在地が検索対象の4県の範囲外です。住所で検索してください。'));
+        return;
+      }
+      resolve({ lat, lon, accuracy, title: '現在地', source: '端末の位置情報', count: 1, current: true });
+    }, error => {
+      const reason = error.code === 1 ? '位置情報の利用が許可されていません。' :
+        error.code === 3 ? '現在地の取得がタイムアウトしました。' : '現在地を取得できませんでした。';
+      reject(new Error(reason + '端末の設定を確認するか、住所で検索してください。'));
+    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
+  });
+}
+
+async function run(useCurrentLocation = false) {
+  if ($('goBtn').disabled) return;
   // 入力欄は1つ。住所らしければ住所として(見つからなければ現場名として)、それ以外は現場名として検索する
   const q = $('siteQ').value.trim();
-  if (!q) { setStatus('現場名か住所を入力してください'); return; }
-  const isAddr = looksLikeAddress(q);
-  const name = isAddr ? '' : q, addr = isAddr ? q : '';
+  if (!q && !useCurrentLocation) { setStatus('現場名か住所を入力してください'); return; }
+  const isAddr = !useCurrentLocation && looksLikeAddress(q);
+  const name = useCurrentLocation ? '現在地' : isAddr ? '' : q;
+  const addr = isAddr ? q : '';
   const ov = $('override').value;
   state = null;
   lastDraw = null;
   clearTimeout(printTimer);
   if ($('printArea')) $('printArea').replaceChildren();
-  $('goBtn').disabled = true; $('result').classList.add('hidden'); $('copyMsg').textContent = '';
+  $('goBtn').disabled = true; $('currentBtn').disabled = true; $('result').classList.add('hidden'); $('copyMsg').textContent = '';
   try {
-    setStatus('現場の位置を検索中…');
-    const g = isAddr ? await geocodeAny(q, q) : await geocodeAny(q, '');
-    const site = { name, address: addr || g.title, lat: g.lat, lon: g.lon };
+    setStatus(useCurrentLocation ? '現在地を取得中…' : '入力した地点を検索中…');
+    const g = useCurrentLocation ? await currentLocation() : await geocodeAny(q, isAddr ? q : '');
+    const site = { name, address: useCurrentLocation ? '' : addr || g.title, lat: g.lat, lon: g.lon };
     setStatus('避難場所データを取得中…');
     const { shelters, availability } = await fetchShelters(g.lat, g.lon, 4000);
     shelters.forEach(s => { s.dist = haversine(g.lat, g.lon, s.lat, s.lon); });
@@ -508,7 +531,7 @@ async function run() {
     setStatus('完了');
   } catch (e) {
     setStatus('エラー: ' + e.message);
-  } finally { $('goBtn').disabled = false; }
+  } finally { $('goBtn').disabled = false; $('currentBtn').disabled = false; }
 }
 
 function facilityUse(s) {
@@ -532,7 +555,8 @@ function resultWarnings() {
     if (availability === 'ok') warnings.push('約4 km以内の取得済みデータに該当施設なし。自治体の最新資料を確認してください。');
     return warnings;
   }
-  if (g.byName || g.count > 1) warnings.push('検索地点が正しいか確認してください。');
+  if (g.current) warnings.push('現在地の精度目安：約' + Math.round(g.accuracy) + ' m。地図で位置を確認してください。');
+  else if (g.byName || g.count > 1) warnings.push('検索地点が正しいか確認してください。');
   if (best.s.approximate) warnings.push('施設位置は推定または精度不明です。自治体の資料で確認してください。');
   warnings.push(facilityUse(best.s));
   warnings.push('災害時の利用可否は自治体の最新資料で確認してください。');
@@ -564,7 +588,7 @@ function render() {
               : mode === 'wait' ? '<span class="badge b-warn">現地待機(要確認)</span>'
               : '<span class="badge b-info">近くの避難施設</span>';
   $('judge').innerHTML = badge + `<b>${resultText().replace(/</g, '&lt;')}</b><div class="note">${resultWarnings().map(esc).join('<br>')}</div>`;
-  $('geoInfo').textContent = `${g.byName ? '現場名' : '住所'}から検索した位置(${g.source}): ${g.title}(${g.lat.toFixed(5)}, ${g.lon.toFixed(5)})` +
+  $('geoInfo').textContent = `${g.current ? '現在地' : g.byName ? '現場名から検索した位置' : '住所から検索した位置'}(${g.source}): ${g.title}(${g.lat.toFixed(5)}, ${g.lon.toFixed(5)})` +
     (g.byName ? ' ※現場名のみで検索したため、位置が正しいか地図で確認してください。' : '') +
     (g.count > 1 ? ` ※他に${g.count - 1}件の候補あり。位置が違う場合は番地まで入れて再検索してください。` : '');
   const n3 = state.near300;
@@ -606,7 +630,8 @@ $('tbl').addEventListener('click', ev => { const b = ev.target.closest && ev.tar
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
 // ---------- コピー・保存 ----------
-$('goBtn').onclick = run;
+$('goBtn').onclick = () => run();
+$('currentBtn').onclick = () => run(true);
 $('copyImg').onclick = async () => {
   try {
     const blob = await new Promise(r => $('cv').toBlob(r, 'image/png'));
