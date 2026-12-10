@@ -520,7 +520,7 @@ function showSummary(path,scopeLabel,results){
  notice.style='white-space:pre-line;margin-top:12px;font-size:12px;color:#666';
 
  var changelog=document.createElement('div');
- changelog.textContent='※祝日など会社の休日は、代付申請がなくても休日出勤として計算するようにしました。26/11/26';
+ changelog.textContent='※「社員一覧から選択」で1人を選んで残業チェックできるようにしました。26/12/10';
  changelog.style='color:#0645ad;margin-top:4px;font-size:12px';
 
  box.appendChild(close);
@@ -825,12 +825,11 @@ async function navigateToUser(path,name){
  var prevRadios=snapshotRadios();
  if(!await selectScopePath(path))return'部署/課の選択に失敗';
  var rowsReady=await waitForRowsRefreshed(prevRadios,8000);
- if(!rowsReady)return'社員一覧の読込待ちタイムアウト';
 
  var rows=getUserRows();
  var target=null;
  for(var i=0;i<rows.length;i++)if(rows[i].name===name){target=rows[i];break;}
- if(!target)return'一覧に対象者なし('+rows.length+'件中)';
+ if(!target)return rowsReady?'一覧に対象者なし('+rows.length+'件中)':'社員一覧の読込待ちタイムアウト';
 
  target.radio.click();
  if(!clickExact('button,a','OK'))return'OKボタンが見つかりません';
@@ -856,7 +855,8 @@ function getUserRows(){
   var td=hidden.closest('td')||tr.children[1];
   var parts=td?td.querySelectorAll('.uk-text-truncate'):[];
   var role=parts[1]?parts[1].textContent.trim():'';
-  rows.push({radio:radios[i],name:hidden.getAttribute('name'),role:role});
+  var dept=parts[2]?parts[2].textContent.trim():'';
+  rows.push({radio:radios[i],name:hidden.getAttribute('name'),role:role,dept:dept});
  }
  return rows;
 }
@@ -967,6 +967,89 @@ function buildDeptLinkRegistrationRow(path,scopeLabel){
 
  return wrap;
 }
+function chooseEmployee(people){
+ return new Promise(function(resolve){
+  var old=document.getElementById('__zangyo_deptchooser');
+  if(old)old.remove();
+  var box=document.createElement('div');
+  box.id='__zangyo_deptchooser';
+  box.style='position:fixed;top:12px;right:12px;z-index:999999;background:white;color:black;border:2px solid #333;padding:14px 16px;width:340px;max-width:90vw;height:88vh;box-sizing:border-box;display:flex;flex-direction:column;box-shadow:0 4px 16px #0005;font:15px Meiryo,sans-serif;line-height:1.6';
+  function done(v){box.remove();resolve(v);}
+
+  var title=document.createElement('div');
+  title.textContent='社員を選んでください（'+people.length+'人）';
+  title.style='font-weight:700;margin-bottom:8px';
+  box.appendChild(title);
+
+  var back=document.createElement('button');
+  back.textContent='← 戻る';
+  back.style='display:block;width:100%;text-align:left;padding:6px 8px;margin-bottom:8px;color:#555';
+  back.onclick=function(){done(BACK_SENTINEL);};
+  box.appendChild(back);
+
+  var search=document.createElement('input');
+  search.type='text';
+  search.placeholder='名前・部署で絞り込み';
+  search.style='width:100%;box-sizing:border-box;padding:6px;margin-bottom:8px;font-size:14px';
+  box.appendChild(search);
+
+  var list=document.createElement('div');
+  list.style='flex:1;min-height:0;overflow:auto;border:1px solid #ccc';
+  box.appendChild(list);
+
+  function render(){
+   list.textContent='';
+   var q=search.value.replace(/[\s　]/g,'');
+   var lastDept=null,count=0;
+   people.forEach(function(p){
+    if(q&&(p.name+p.dept).replace(/[\s　]/g,'').indexOf(q)===-1)return;
+    if(p.dept!==lastDept){
+     lastDept=p.dept;
+     var head=document.createElement('div');
+     head.textContent=p.dept||'(所属なし)';
+     head.style='padding:4px 8px;font-weight:700;font-size:13px;background:#e3f0f4';
+     list.appendChild(head);
+    }
+    var btn=document.createElement('button');
+    btn.style='display:flex;justify-content:space-between;width:100%;text-align:left;padding:6px 8px 6px 20px;border:0;border-bottom:1px solid #eee;background:#fff;cursor:pointer;font:14px Meiryo,sans-serif';
+    var nm=document.createElement('span');
+    nm.textContent=p.name;
+    var rl=document.createElement('span');
+    rl.textContent=p.role;
+    rl.style='color:#666;font-size:12px';
+    btn.appendChild(nm);
+    btn.appendChild(rl);
+    btn.onclick=function(){done(p);};
+    list.appendChild(btn);
+    count++;
+   });
+   if(!count){
+    var none=document.createElement('div');
+    none.textContent='該当する社員がいません';
+    none.style='padding:8px;color:#888';
+    list.appendChild(none);
+   }
+  }
+  search.oninput=render;
+  render();
+
+  var cancel=document.createElement('button');
+  cancel.textContent='キャンセル';
+  cancel.style='display:block;width:100%;text-align:left;padding:8px;margin-top:8px;color:#c00000';
+  cancel.onclick=function(){done(null);};
+  box.appendChild(cancel);
+
+  document.body.appendChild(box);
+ });
+}
+async function pickFromAllEmployees(){
+ var prevRadios=snapshotRadios();
+ if(!await selectScopePath(['すべて'])){alert('所属の「すべて」が選択できませんでした。');return null;}
+ await waitForRowsRefreshed(prevRadios,8000);
+ var people=getUserRows().map(function(r){return{name:r.name,role:r.role,dept:r.dept};});
+ if(!people.length){alert('社員一覧が読み込めませんでした。');return null;}
+ return chooseEmployee(people);
+}
 function longestCommonPrefix(strs){
  if(!strs.length)return'';
  var prefix=strs[0];
@@ -1009,10 +1092,19 @@ try{
 
  var path=[];
  var ALL_SENTINEL='ALL';
+ var EVERYONE_SENTINEL='__EVERYONE__';
+ var picked=null;
  while(true){
   if(path.length===0){
-   var first=await chooseDepartment(deptNames,undefined,false);
+   var first=await chooseDepartment(deptNames.concat([{label:'社員一覧から選択',value:EVERYONE_SENTINEL,isAll:true}]),undefined,false);
    if(!first)return;
+   if(first===EVERYONE_SENTINEL){
+    var person=await pickFromAllEmployees();
+    if(person===BACK_SENTINEL)continue;
+    if(!person)return;
+    picked=person;
+    break;
+   }
    path=[first];
    continue;
   }
@@ -1032,16 +1124,24 @@ try{
   }
   path.push(next);
  }
- var scopeLabel=path[path.length-1];
+ var scopeLabel,targets;
+ if(picked){
+  // 末尾の「すべて」で一覧を開く。手前の部署名はTeamsの部署リンク判定に使う
+  path=picked.dept?[picked.dept,'すべて']:['すべて'];
+  scopeLabel=picked.dept||'社員一覧';
+  targets=[{name:picked.name,role:picked.role}];
+ }else{
+  scopeLabel=path[path.length-1];
 
- var prevRadiosInit=snapshotRadios();
- if(!await selectScopePath(path)){alert('部署「'+scopeLabel+'」の選択に失敗しました。');return;}
- var ready=await waitForRowsRefreshed(prevRadiosInit,8000);
- if(!ready){alert('「'+scopeLabel+'」の社員一覧が読み込めませんでした。');return;}
+  var prevRadiosInit=snapshotRadios();
+  if(!await selectScopePath(path)){alert('部署「'+scopeLabel+'」の選択に失敗しました。');return;}
+  var ready=await waitForRowsRefreshed(prevRadiosInit,8000);
+  if(!ready){alert('「'+scopeLabel+'」の社員一覧が読み込めませんでした。');return;}
 
- var initialRows=getUserRows();
- if(initialRows.length===0){alert('「'+scopeLabel+'」に社員が見つかりませんでした。');return;}
- var targets=initialRows.map(function(r){return{name:r.name,role:r.role};});
+  var initialRows=getUserRows();
+  if(initialRows.length===0){alert('「'+scopeLabel+'」に社員が見つかりませんでした。');return;}
+  targets=initialRows.map(function(r){return{name:r.name,role:r.role};});
+ }
 
  var results=[];
 
