@@ -71,6 +71,7 @@
   <div id="geoInfo" class="note" style="margin-bottom:4px"></div>
   <div id="nearInfo" class="note" style="margin-bottom:8px"></div>
   <table id="tbl"></table>
+  <div class="note">「広域」は、大規模な火事などで広い場所へ避難する場合の広域避難場所です。</div>
   <label>地図のメモ欄(ここを直すと地図に反映されます)</label>
   <textarea id="memo" rows="3" style="width:100%;padding:7px 8px;border:1px solid var(--bd);border-radius:6px;font-size:14px;font-family:inherit"></textarea>
   <div style="margin:12px 0 6px" id="mapBlock">
@@ -90,10 +91,6 @@
     <button id="copyTxt" class="sub">避難先をコピー(Excel貼付用の1行)</button>
     <button id="dlImg" class="sub">PNG保存</button>
     <span id="copyMsg" class="note"></span>
-  </div>
-  <div id="wideBlock" style="margin:12px 0 4px;font-size:13px;line-height:1.8">
-    <div id="wideNote"></div>
-    <div class="note">広域避難場所は、大規模な火事などで広い場所へ避難する場合の目安です。</div>
   </div>
 </div>
 
@@ -626,23 +623,26 @@ function render() {
       <td>${esc(typeOf(c.s))} / ${esc(facilityUse(c.s))}${c.s.approximate ? ' / 位置要確認' : ''}${c.s.extra || c.s.official ? '<div class="note">' + esc((c.s.official ? '' : (c.s.town ? c.s.town + 'の独自指定 / ' : '市町村の独自指定 / ')) + (c.s.src ? '出典: ' + c.s.src : '') + (c.s.note ? ' / ' + c.s.note : '')) + '</div>' : ''}</td>
       <td>${isSel(c) ? '<span class="badge b-info">表示中</span>' : `<button class="sub pick" data-i="${i}" style="padding:4px 10px;font-size:12px;white-space:nowrap">この場所で作成</button>`}</td></tr>`).join('');
   } else rows = `<tr><td colspan="7">${esc(resultText())}</td></tr>`;
-  $('tbl').innerHTML = '<tr><th>順位</th><th>避難場所</th><th>住所</th><th>直線距離</th><th>徒歩(実距離)</th><th>種別・対応災害</th><th>ルート図</th></tr>' + rows;
   const wide = state.wide || [];
-  const sites = wide.map((c, i) => {
-    const selected = best && (c === best || c.s === best.s);
-    const action = selected ? '<span class="badge b-info">表示中</span>'
-      : `<button class="sub pick" data-w="${i}" style="padding:2px 6px;font-size:12px;white-space:nowrap">ルート図を作る</button>`;
-    return `${esc(c.s.name)}（${i === 0 ? '直線 ' : ''}約${fmtDist(c.s.dist)}）${i === 0 ? 'です。' : ''} ${action}`;
-  });
-  $('wideNote').innerHTML = sites.length
-    ? '参考：近くの広域避難場所は ' + sites[0] + (sites.length > 1 ? '<br>ほかに ' + sites.slice(1).join('、') : '')
-    : '参考：約8 km以内に広域避難場所（大規模な火事に対応する広い避難場所）は見つかりませんでした。';
+  if (wide.length) {
+    rows += wide.map((c, i) => {
+      const selected = best && (c === best || c.s === best.s);
+      return `<tr class="${selected ? 'best' : ''}" style="background:#fff7ed">
+        <td>${selected ? '★' : ''}${cands.length + i + 1}</td>
+        <td><span class="badge b-warn">広域</span>${esc(c.s.name)}</td><td>${esc(c.s.address)}</td>
+        <td>${fmtDist(c.s.dist)}</td>
+        <td>${c.route ? fmtDist(c.route.meters) + '(約' + Math.max(1, Math.round(c.route.sec / 60)) + '分)' : (c.err ? '取得失敗' : '—')}</td>
+        <td>広域避難場所 / ${esc(facilityUse(c.s))}${c.s.approximate ? ' / 位置要確認' : ''}</td>
+        <td>${selected ? '<span class="badge b-info">表示中</span>' : `<button class="sub pick" data-w="${i}" style="padding:4px 10px;font-size:12px;white-space:nowrap">この場所で作成</button>`}</td></tr>`;
+    }).join('');
+  } else rows += '<tr><td colspan="7">広域避難場所：約8 km以内に見つかりませんでした（大規模な火事に対応する広い避難場所）</td></tr>';
+  $('tbl').innerHTML = '<tr><th>順位</th><th>避難場所</th><th>住所</th><th>直線距離</th><th>徒歩(実距離)</th><th>種別・対応災害</th><th>ルート図</th></tr>' + rows;
 }
 // 候補の中から避難先を選び直す(徒歩ルートが未取得ならここで調べる)。地図・メモ・判定文も作り直す
 async function selectCand(i, fromWide) {
   const c = state && (fromWide ? state.wide : state.cands)[i]; if (!c || $('goBtn').disabled) return;
   $('goBtn').disabled = true;
-  document.querySelectorAll('#tbl .pick, #wideNote .pick').forEach(b => b.disabled = true);
+  document.querySelectorAll('#tbl .pick').forEach(b => b.disabled = true);
   try {
     if (!c.route && c.canRoute) {
       setStatus('徒歩ルートを検索中…');
@@ -656,8 +656,11 @@ async function selectCand(i, fromWide) {
   } catch (e) { setStatus('エラー: ' + e.message); render(); }
   finally { $('goBtn').disabled = false; }
 }
-$('tbl').addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('.pick'); if (b && !b.disabled) selectCand(+b.dataset.i); });
-$('wideNote').addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('.pick'); if (b && !b.disabled) selectCand(+b.dataset.w, true); });
+$('tbl').addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('.pick'); if (!b || b.disabled) return;
+  if (b.dataset.w !== undefined) selectCand(+b.dataset.w, true);
+  else if (b.dataset.i !== undefined) selectCand(+b.dataset.i);
+});
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
 // ---------- コピー・保存 ----------
