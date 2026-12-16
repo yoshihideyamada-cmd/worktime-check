@@ -71,10 +71,6 @@
   <div id="geoInfo" class="note" style="margin-bottom:4px"></div>
   <div id="nearInfo" class="note" style="margin-bottom:8px"></div>
   <table id="tbl"></table>
-  <div id="wideBlock" style="margin:12px 0 4px">
-    <div style="font-size:13px;font-weight:bold;color:#1f2937;margin-bottom:4px">広域避難場所(大規模な火事などで、広い場所へ避難する場合)</div>
-    <table id="wideTbl"></table>
-  </div>
   <label>地図のメモ欄(ここを直すと地図に反映されます)</label>
   <textarea id="memo" rows="3" style="width:100%;padding:7px 8px;border:1px solid var(--bd);border-radius:6px;font-size:14px;font-family:inherit"></textarea>
   <div style="margin:12px 0 6px" id="mapBlock">
@@ -94,6 +90,10 @@
     <button id="copyTxt" class="sub">避難先をコピー(Excel貼付用の1行)</button>
     <button id="dlImg" class="sub">PNG保存</button>
     <span id="copyMsg" class="note"></span>
+  </div>
+  <div id="wideBlock" style="margin:12px 0 4px;font-size:13px;line-height:1.8">
+    <div id="wideNote"></div>
+    <div class="note">広域避難場所は、大規模な火事などで広い場所へ避難する場合の目安です。</div>
   </div>
 </div>
 
@@ -626,21 +626,21 @@ function render() {
   } else rows = `<tr><td colspan="7">${esc(resultText())}</td></tr>`;
   $('tbl').innerHTML = '<tr><th>順位</th><th>避難場所</th><th>住所</th><th>直線距離</th><th>徒歩(実距離)</th><th>種別・対応災害</th><th>ルート図</th></tr>' + rows;
   const wide = state.wide || [];
-  const wrows = wide.length ? wide.map((c, i) => `<tr class="${c === best ? 'best' : ''}">
-      <td>${c === best ? '★' : ''}${i + 1}</td>
-      <td>${esc(c.s.name)}</td><td>${esc(c.s.address)}</td>
-      <td>${fmtDist(c.s.dist)}</td>
-      <td>${c.route ? fmtDist(c.route.meters) + '(約' + Math.max(1, Math.round(c.route.sec / 60)) + '分)' : (c.err ? '取得失敗' : '—')}</td>
-      <td>${esc(c.s.kind || typeOf(c.s))} / ${esc(facilityUse(c.s))}${c.s.approximate ? ' / 位置要確認' : ''}${c.s.src ? '<div class="note">出典: ' + esc(c.s.src) + '</div>' : ''}</td>
-      <td>${c === best ? '<span class="badge b-info">表示中</span>' : `<button class="sub pick" data-w="${i}" style="padding:4px 10px;font-size:12px;white-space:nowrap">この場所で作成</button>`}</td></tr>`).join('')
-    : '<tr><td colspan="7">約8 km以内に、広域避難場所(大規模な火事に対応する避難場所)は取得済みデータから見つかりませんでした。</td></tr>';
-  $('wideTbl').innerHTML = '<tr><th>順位</th><th>広域避難場所</th><th>住所</th><th>直線距離</th><th>徒歩(実距離)</th><th>種別・対応災害</th><th>ルート図</th></tr>' + wrows;
+  const sites = wide.map((c, i) => {
+    const selected = best && (c === best || c.s === best.s);
+    const action = selected ? '<span class="badge b-info">表示中</span>'
+      : `<button class="sub pick" data-w="${i}" style="padding:2px 6px;font-size:12px;white-space:nowrap">ルート図を作る</button>`;
+    return `${esc(c.s.name)}（${i === 0 ? '直線 ' : ''}約${fmtDist(c.s.dist)}）${i === 0 ? 'です。' : ''} ${action}`;
+  });
+  $('wideNote').innerHTML = sites.length
+    ? '参考：近くの広域避難場所は ' + sites[0] + (sites.length > 1 ? '<br>ほかに ' + sites.slice(1).join('、') : '')
+    : '参考：約8 km以内に広域避難場所（大規模な火事に対応する広い避難場所）は見つかりませんでした。';
 }
 // 候補の中から避難先を選び直す(徒歩ルートが未取得ならここで調べる)。地図・メモ・判定文も作り直す
 async function selectCand(i, fromWide) {
   const c = state && (fromWide ? state.wide : state.cands)[i]; if (!c || $('goBtn').disabled) return;
   $('goBtn').disabled = true;
-  document.querySelectorAll('#tbl .pick, #wideTbl .pick').forEach(b => b.disabled = true);
+  document.querySelectorAll('#tbl .pick, #wideNote .pick').forEach(b => b.disabled = true);
   try {
     if (!c.route && c.canRoute) {
       setStatus('徒歩ルートを検索中…');
@@ -655,7 +655,7 @@ async function selectCand(i, fromWide) {
   finally { $('goBtn').disabled = false; }
 }
 $('tbl').addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('.pick'); if (b && !b.disabled) selectCand(+b.dataset.i); });
-$('wideTbl').addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('.pick'); if (b && !b.disabled) selectCand(+b.dataset.w, true); });
+$('wideNote').addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('.pick'); if (b && !b.disabled) selectCand(+b.dataset.w, true); });
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
 // ---------- コピー・保存 ----------
