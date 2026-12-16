@@ -516,8 +516,8 @@ async function run(useCurrentLocation = false) {
     const extras = loadExtras().map(e => toExtraShelter(e, g)).filter(s => s && s.dist <= WIDE_RADIUS);
     const all = shelters.concat(extras).sort((a, b) => a.dist - b.dist);
     const nearby = all.filter(s => s.dist <= 4000);
-    const wide = all.filter(isWideArea).sort((a, b) => (isOfficialWide(b) - isOfficialWide(a)) || (a.dist - b.dist)).slice(0, 3).map(s => ({ s, route: null, canRoute: !s.approximate, wide: true }));
-    const cands = nearby.slice(0, 5).map(s => ({ s, route: null, canRoute: !s.approximate }));
+    const wide = all.filter(isWideArea).sort((a, b) => (isOfficialWide(b) - isOfficialWide(a)) || (a.dist - b.dist)).slice(0, 3).map(s => ({ s, route: null, canRoute: true, wide: true }));
+    const cands = nearby.slice(0, 5).map(s => ({ s, route: null, canRoute: true }));
     const mode = ov === 'auto' ? 'route' : ov;
     let best = null;
     if (mode === 'route') {
@@ -575,7 +575,9 @@ function resultWarnings() {
   }
   if (g.current) warnings.push('現在地の精度目安：約' + Math.round(g.accuracy) + ' m。地図で位置を確認してください。');
   else if (g.byName || g.count > 1) warnings.push('検索地点が正しいか確認してください。');
-  if (best.s.approximate) warnings.push('施設位置は推定または精度不明です。自治体の資料で確認してください。');
+  if (best.s.approximate) warnings.push(best.route ?
+    '施設位置は住所からの推定のため、ルートの終点は目安です。自治体の資料で確認してください。' :
+    '施設位置は推定または精度不明です。自治体の資料で確認してください。');
   warnings.push(facilityUse(best.s));
   warnings.push('災害時の利用可否は自治体の最新資料で確認してください。');
   if (best.route) warnings.push('経路は平常時の目安です。入口や危険箇所は自治体のハザードマップ等で確認してください。');
