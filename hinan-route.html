@@ -26,6 +26,14 @@
   button.sub { background:#fff; color:var(--accent); }
   button:disabled { opacity:.5; cursor:default; }
   .btns { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  #naviActions { display:flex; flex-direction:column; gap:4px; }
+  #naviBtn { padding:10px 16px; background:#ea580c; border-color:#ea580c; font-size:16px; font-weight:bold; }
+  #naviBtn:disabled { background:#6b7280; border-color:#6b7280; }
+  #naviActions .link { padding:4px; border:none; background:none; color:var(--accent); font-size:12px; text-decoration:underline; }
+  #naviDialog { width:320px; max-width:90%; padding:16px; border:none; border-radius:10px; }
+  #naviDialog::backdrop { background:rgba(0,0,0,.4); }
+  #naviDialog button { width:100%; padding:12px; font-size:16px; }
+  #naviDialog button + button { margin-top:10px; }
   #status { font-size:13px; color:#4b5563; margin-left:6px; }
   #currentSearch { margin-bottom:12px; }
   #currentMainBtn { width:100%; min-height:56px; border-radius:10px; font-size:18px; font-weight:bold; white-space:normal; margin-bottom:12px; }
@@ -63,6 +71,7 @@
   @media (max-width: 600px) {
     body { padding:10px; overflow-wrap:anywhere; }
     .row { grid-template-columns:minmax(0, 1fr); }
+    #naviActions { width:100%; }
     #tbl { min-width:740px; }
     canvas { width:100%; height:auto; }
     button { max-width:100%; white-space:normal; }
@@ -151,6 +160,11 @@
     <canvas id="cv" width="1200" height="820"></canvas>
   </div>
   <div class="btns">
+    <div id="naviActions">
+      <button id="naviBtn" disabled>経路ナビをする</button>
+      <button id="naviOther" class="link" hidden>ほかの地図アプリで開く</button>
+      <button id="naviChange" class="link" hidden>ナビに使う地図アプリを変える</button>
+    </div>
     <label style="display:inline-flex;align-items:center;gap:4px;margin:0;font-size:13px;color:#1f2937">地図の種類
       <select id="baseMap" style="width:auto;padding:5px 6px;font-size:13px">
         <option value="osm">OpenStreetMap</option>
@@ -174,6 +188,12 @@
   岐阜県・三重県・静岡県は国のデータに加え、岐阜市・三重県7市町(桑名市・木曽岬町・朝日町・鈴鹿市・津市・名張市・尾鷲市)の一覧と<a href="https://www.bousai-portal.pref.shizuoka.jp/refuge-list" target="_blank" rel="noopener">静岡県防災ポータルの避難所一覧</a>のうち、国のデータに無いものを収録しています。愛知県の公式一覧: <a href="https://www.pref.aichi.jp/uploaded/attachment/593307.pdf" target="_blank" rel="noopener">指定緊急避難場所一覧(PDF・2025年4月1日時点)</a><br>
   地理院の掲載情報は市町村が登録・公開同意したデータです。災害別の指定・利用条件と経路の危険箇所は、<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">自治体のハザードマップ</a>などで確認してください。
 </div>
+
+<dialog id="naviDialog" aria-label="ナビに使う地図アプリ">
+  <button id="naviGoogle">Googleマップでナビ</button>
+  <button id="naviApple">iPhoneのマップでナビ</button>
+  <button id="naviCancel" class="sub">やめる</button>
+</dialog>
 
 <script src="hinan-pref.js"></script>
 <script src="hinan-region.js"></script>
@@ -302,6 +322,13 @@ function typeLabel(hz) {   // hz: Set(ラベル)
 // ---------- UI / ネットワーク ----------
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const standalone = window.matchMedia('(display-mode: standalone)');
+const ua = navigator.userAgent;
+const ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+const android = /Android/i.test(ua);
+const inApp = /Line\/|Gmail|GSA\/|Yahoo!?(?:[\s_-]*Mail|メール)|YJApp|Instagram|FBAN|FBAV|WebView|\bwv\b/i.test(ua);
+const safari = /Version\/.*Safari\//i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua);
+const browserSteps = inApp || (ios ? !safari : android && !/Chrome\/|EdgA\/|SamsungBrowser\//i.test(ua));
 let state = null;   // 直近の結果
 
 function setStatus(t) { $('status').textContent = t || ''; }
@@ -578,6 +605,7 @@ async function run(useCurrentLocation = false) {
   const addr = isAddr ? q : '';
   const ov = $('override').value;
   state = null;
+  updateNavi();
   lastDraw = null;
   clearTimeout(printTimer);
   if ($('printArea')) $('printArea').replaceChildren();
@@ -688,6 +716,7 @@ function memoText() {
 }
 
 function render() {
+  updateNavi();
   const { mode, g, cands, best } = state;
   const badge = mode === 'onsite' ? '<span class="badge b-warn">敷地内避難（手動）</span>'
               : mode === 'wait' ? '<span class="badge b-warn">現地待機(要確認)</span>'
@@ -871,14 +900,56 @@ function looksLikeAddress(t) {
   run();
 })();
 
+// ---------- 現在地から選択中の避難先へ徒歩ナビ ----------
+function naviDestination() {
+  return state && state.mode !== 'onsite' && state.mode !== 'wait' && state.best && state.best.s;
+}
+function savedNaviApp() {
+  try {
+    const app = localStorage.getItem('hinanNaviApp');
+    if (app === 'google' || app === 'apple') return app;
+  } catch (_) {}
+  return null;
+}
+function updateNavi() {
+  const enabled = !!naviDestination();
+  $('naviBtn').disabled = !enabled;
+  $('naviOther').hidden = !android || !enabled;
+  $('naviChange').hidden = !ios || !savedNaviApp();
+}
+function openNavi(app) {
+  const s = naviDestination(); if (!s) return;
+  const dest = s.lat + ',' + s.lon;
+  if (ios) {
+    if (!app) { $('naviDialog').showModal(); return; }
+    location.href = app === 'google'
+      ? 'comgooglemaps://?daddr=' + dest + '&directionsmode=walking'
+      : 'https://maps.apple.com/?daddr=' + dest + '&dirflg=w';
+  } else if (android && app === 'other') {
+    location.href = 'geo:' + dest + '?q=' + dest + '(' + encodeURIComponent(s.name) + ')';
+  } else {
+    const url = 'https://www.google.com/maps/dir/?api=1&destination=' + dest + '&travelmode=walking';
+    if (android) location.href = url + '&dir_action=navigate';
+    else window.open(url, '_blank', 'noopener');
+  }
+}
+function chooseNaviApp(app) {
+  $('naviDialog').close();
+  try { localStorage.setItem('hinanNaviApp', app); } catch (_) {}
+  updateNavi();
+  openNavi(app);
+}
+$('naviBtn').onclick = () => openNavi(ios && savedNaviApp());
+$('naviOther').onclick = () => openNavi('other');
+$('naviGoogle').onclick = () => chooseNaviApp('google');
+$('naviApple').onclick = () => chooseNaviApp('apple');
+$('naviCancel').onclick = () => $('naviDialog').close();
+$('naviChange').onclick = () => {
+  try { localStorage.removeItem('hinanNaviApp'); } catch (_) {}
+  updateNavi();
+};
+
 // ---------- ホーム画面に追加 ----------
-const standalone = window.matchMedia('(display-mode: standalone)');
-const ua = navigator.userAgent;
-const ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
-const android = /Android/i.test(ua);
-const inApp = /Line\/|Gmail|GSA\/|Yahoo!?(?:[\s_-]*Mail|メール)|YJApp|Instagram|FBAN|FBAV|WebView|\bwv\b/i.test(ua);
-const safari = /Version\/.*Safari\//i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua);
-const browserSteps = inApp || (ios ? !safari : android && !/Chrome\/|EdgA\/|SamsungBrowser\//i.test(ua));
 let showGuide = ios || android;
 try { if (localStorage.getItem('hinanInstallDismissed') === '1') showGuide = false; } catch (_) {}
 try { if (sessionStorage.getItem('hinanInstallLater') === '1') showGuide = false; } catch (_) {}
