@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>避難場所・ルート図くん</title>
+<link rel="manifest" href="hinan-manifest.json">
+<meta name="theme-color" content="#1f5fbf">
+<link rel="apple-touch-icon" href="hinan-apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="hinan-icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="避難ルート図">
 <style>
   :root { --bd:#c8ccd2; --accent:#1f5fbf; --warn:#b45309; --ok:#15803d; }
   * { box-sizing: border-box; }
@@ -20,6 +27,10 @@
   button:disabled { opacity:.5; cursor:default; }
   .btns { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
   #status { font-size:13px; color:#4b5563; margin-left:6px; }
+  #currentSearch { margin-bottom:12px; }
+  #currentMainBtn { width:100%; min-height:56px; border-radius:10px; font-size:18px; font-weight:bold; white-space:normal; margin-bottom:12px; }
+  #currentBtn[hidden] + #status { flex:0 0 100%; min-width:0; margin-left:0; font-size:14px; line-height:1.6; overflow-wrap:anywhere; }
+  #currentBtn[hidden] + #status:empty { display:none; }
   .badge { display:inline-block; font-size:12px; padding:2px 8px; border-radius:10px; margin-right:6px; }
   .b-ok { background:#dcfce7; color:var(--ok); }
   .b-warn { background:#fef3c7; color:var(--warn); }
@@ -31,6 +42,31 @@
   canvas { max-width:100%; border:1px solid var(--bd); border-radius:6px; }
   .note { font-size:12px; color:#6b7280; line-height:1.6; }
   .hidden { display:none; }
+  .tableWrap { overflow-x:auto; }
+  #installGuide { background:#eef5ff; border:2px solid var(--accent); font-size:16px; line-height:1.6; }
+  #installGuide h2 { margin:0 0 12px; color:var(--accent); font-size:19px; line-height:1.5; }
+  #installGuide p { margin:8px 0; }
+  #installGuide button, #installGuide input { font-size:16px; min-height:46px; width:100%; }
+  #installGuide button { font-weight:bold; }
+  #installGuide .btns { margin-top:14px; }
+  #installGuide .sub { flex:1 0 auto; width:auto; padding:10px; }
+  #installGuide svg { vertical-align:middle; color:var(--accent); }
+  #installGuide #installBtn, #installGuide #copyInstallLink { font-size:18px; padding:14px; }
+  #showInstall { background:none; color:var(--accent); border:0; text-decoration:underline; padding:0; min-height:44px; }
+  #shareHint { position:fixed; bottom:calc(8px + env(safe-area-inset-bottom, 0px)); left:50%; transform:translateX(-50%);
+    pointer-events:none; text-align:center; color:#fff; font-weight:bold; white-space:nowrap; z-index:10; }
+  #shareHint span { background:var(--accent); border-radius:18px; padding:6px 12px; }
+  #shareHint::after { content:"↓"; display:block; color:var(--accent); font-size:36px; line-height:1.2;
+    text-shadow:0 0 4px #fff; animation:shareBounce 1s ease-in-out infinite; }
+  @keyframes shareBounce { 50% { transform:translateY(6px); } }
+  @media (prefers-reduced-motion: reduce) { #shareHint::after { animation:none; } }
+  @media (max-width: 600px) {
+    body { padding:10px; overflow-wrap:anywhere; }
+    .row { grid-template-columns:minmax(0, 1fr); }
+    #tbl { min-width:740px; }
+    canvas { width:100%; height:auto; }
+    button { max-width:100%; white-space:normal; }
+  }
   /* 印刷時は地図(メモ欄つき)だけを A4縦1枚に出す */
   #printArea { display:none; }
   @page { size: A4 portrait; margin: 8mm; }
@@ -43,9 +79,46 @@
 </style>
 </head>
 <body>
-<h1>避難場所・ルート図くん<span style="font-size:13px;font-weight:normal;color:#6b7280;margin-left:8px">愛知県・岐阜県・三重県・静岡県</span></h1>
+<h1>避難場所・ルート図くん<span style="font-size:13px;font-weight:normal;color:#6b7280;margin-left:8px">愛知県・岐阜県・三重県・静岡県・神奈川県</span></h1>
+
+<section id="installGuide" class="card" aria-labelledby="installTitle" tabindex="-1" hidden>
+  <h2 id="installTitle">📱 このツールをホーム画面に追加すると、次からアイコンを押すだけで使えます</h2>
+  <button id="installBtn" type="button" hidden>ホーム画面に追加する</button>
+  <div id="iosSteps" hidden>
+    <b>iPhone・iPad（Safari）</b>
+    <p>① 画面の一番下にある
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M8 9H4v13h16V9h-4M12 15V2M7 7l5-5 5 5"/>
+      </svg><b>共有ボタン</b>（□に↑のマーク）を押す</p>
+    <p>② 下にスクロールして「ホーム画面に追加」を押す</p>
+    <p>③ 右上の「追加」を押す</p>
+    <div id="shareHint" aria-hidden="true" hidden><span>ここ（共有ボタン）を押す</span></div>
+  </div>
+  <div id="androidSteps" hidden>
+    <b>Android</b>
+    <p>① 右上の <b>︙</b> を押す</p>
+    <p>② 「ホーム画面に追加」または「アプリをインストール」を押す</p>
+    <p>③ 「追加」を押す</p>
+  </div>
+  <div id="browserSteps" hidden>
+    <b>このままでは追加できません。ブラウザで開き直してください</b>
+    <p id="openSafari">右下（または右上）の … や 共有 から「Safariで開く」を選ぶ</p>
+    <p id="openChrome">右上の ︙ から「ブラウザで開く」（Chromeで開く）を選ぶ</p>
+    <button id="copyInstallLink" type="button">リンクをコピー</button>
+    <p id="installCopyMsg" role="status"></p>
+    <input id="installUrl" type="text" readonly aria-label="コピーするリンク" hidden>
+  </div>
+  <div class="btns">
+    <button id="installLater" class="sub" type="button">あとで</button>
+    <button id="installDone" class="sub" type="button">追加しました／表示しない</button>
+  </div>
+</section>
 
 <div class="card">
+  <div id="currentSearch" hidden>
+    <button id="currentMainBtn" type="button">📍 現在地から最寄りの避難場所を探す</button>
+    <div class="note">位置情報の利用を「許可」してください。住所や現場名で探す場合は下に入力してください。</div>
+  </div>
   <div style="margin-bottom:10px">
     <label>施設名・現場名または住所</label><input type="text" id="siteQ" placeholder="施設の正式名称、または市区町村から番地まで">
   </div>
@@ -70,7 +143,7 @@
   <div id="judge" style="margin-bottom:8px"></div>
   <div id="geoInfo" class="note" style="margin-bottom:4px"></div>
   <div id="nearInfo" class="note" style="margin-bottom:8px"></div>
-  <table id="tbl"></table>
+  <div class="tableWrap"><table id="tbl"></table></div>
   <div class="note">「広域」は、大規模な火事などで広い場所へ避難する場合の広域避難場所です。</div>
   <label>地図のメモ欄(ここを直すと地図に反映されます)</label>
   <textarea id="memo" rows="3" style="width:100%;padding:7px 8px;border:1px solid var(--bd);border-radius:6px;font-size:14px;font-family:inherit"></textarea>
@@ -95,8 +168,9 @@
 </div>
 
 <div class="card note">
+  <button id="showInstall" type="button" aria-controls="installGuide">ホーム画面に追加する方法を表示</button><br>
   データ: 指定避難所・指定緊急避難場所データ(国土地理院)+愛知県 指定緊急避難場所一覧のうち国のデータに未収録の分(住所から位置を推定)+市町村が独自に指定した避難場所/位置検索: 国土地理院・OpenStreetMap(現場名のみの場合)/地図: 地理院タイル(淡色・標準・写真)・OpenStreetMap/徒歩経路: OpenStreetMap contributors・Valhalla(FOSSGIS公開サーバー、1リクエスト/秒まで)。<br>
-  検索対象は愛知県・岐阜県・三重県・静岡県です(住所に県名が無ければ、市町村名から県を判別して補います。判別できないときは愛知県として検索します)。<br>
+  検索対象は愛知県・岐阜県・三重県・静岡県・神奈川県です(住所に県名が無ければ、市町村名から県を判別して補います。判別できないときは愛知県として検索します)。<br>
   岐阜県・三重県・静岡県は国のデータに加え、岐阜市・三重県7市町(桑名市・木曽岬町・朝日町・鈴鹿市・津市・名張市・尾鷲市)の一覧と<a href="https://www.bousai-portal.pref.shizuoka.jp/refuge-list" target="_blank" rel="noopener">静岡県防災ポータルの避難所一覧</a>のうち、国のデータに無いものを収録しています。愛知県の公式一覧: <a href="https://www.pref.aichi.jp/uploaded/attachment/593307.pdf" target="_blank" rel="noopener">指定緊急避難場所一覧(PDF・2025年4月1日時点)</a><br>
   地理院の掲載情報は市町村が登録・公開同意したデータです。災害別の指定・利用条件と経路の危険箇所は、<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">自治体のハザードマップ</a>などで確認してください。
 </div>
@@ -104,6 +178,7 @@
 <script src="hinan-pref.js"></script>
 <script src="hinan-region.js"></script>
 <script src="hinan-extra.js"></script>
+<script src="hinan-wide.js"></script>
 <script>
 // ============ CORE (純粋関数: テスト対象) ============
 const HAZARDS = [
@@ -231,21 +306,23 @@ let state = null;   // 直近の結果
 
 function setStatus(t) { $('status').textContent = t || ''; }
 
-// 対象: 愛知県・岐阜県・三重県・静岡県(各県の範囲は少し余裕を持たせた外枠)
+// 対象: 愛知県・岐阜県・三重県・静岡県・神奈川県(各県の範囲は少し余裕を持たせた外枠)
 const PREFS = {
   '愛知県': { s: 34.55, n: 35.45, w: 136.65, e: 137.86 },
   '岐阜県': { s: 35.12, n: 36.48, w: 136.26, e: 137.67 },
   '三重県': { s: 33.70, n: 35.27, w: 135.84, e: 137.00 },
   '静岡県': { s: 34.56, n: 35.66, w: 137.46, e: 139.19 },
+  '神奈川県': { s: 35.12, n: 35.68, w: 138.91, e: 139.80 },
 };
-const AREA = { s: 33.70, n: 36.48, w: 135.84, e: 139.19 };   // 4県をまとめた外枠(施設名検索用)
+const AREA = { s: 33.70, n: 36.48, w: 135.84, e: 139.80 };   // 5県をまとめた外枠(施設名検索用)
 const PREF_NAMES = Object.keys(PREFS);
 function inArea(lat, lon) { return PREF_NAMES.some(p => { const b = PREFS[p]; return lat >= b.s && lat <= b.n && lon >= b.w && lon <= b.e; }); }
-// 文字列に4県以外の都道府県名が入っていたら対象外
+// 文字列に5県以外の都道府県名が入っていたら対象外
 function otherPref(text) { const m = String(text || '').match(/(北海道|東京都|京都府|大阪府|.{2,3}県)/g) || []; return m.length > 0 && !m.some(x => PREF_NAMES.includes(x)); }
 // 県名が無い住所の県を、市町村名から判別する(郡名から始まっていてもOK)
 const GIFU_TOWNS = '岐阜市 大垣市 高山市 多治見市 関市 中津川市 美濃市 瑞浪市 羽島市 恵那市 美濃加茂市 土岐市 各務原市 可児市 山県市 瑞穂市 飛騨市 本巣市 郡上市 下呂市 海津市 岐南町 笠松町 養老町 垂井町 関ケ原町 関ヶ原町 神戸町 輪之内町 安八町 揖斐川町 大野町 池田町 北方町 坂祝町 富加町 川辺町 七宗町 八百津町 白川町 東白川村 御嵩町 白川村'.split(' ');
 const SHIZUOKA_TOWNS = '静岡市 浜松市 沼津市 熱海市 三島市 富士宮市 伊東市 島田市 富士市 磐田市 焼津市 掛川市 藤枝市 御殿場市 袋井市 下田市 裾野市 湖西市 伊豆市 御前崎市 菊川市 伊豆の国市 牧之原市 東伊豆町 河津町 南伊豆町 松崎町 西伊豆町 函南町 清水町 長泉町 小山町 吉田町 川根本町 森町'.split(' ');
+const KANAGAWA_TOWNS = '横浜市 川崎市 相模原市 横須賀市 平塚市 鎌倉市 藤沢市 小田原市 茅ヶ崎市 茅ケ崎市 逗子市 三浦市 秦野市 厚木市 大和市 伊勢原市 海老名市 座間市 南足柄市 綾瀬市 葉山町 寒川町 大磯町 二宮町 中井町 大井町 松田町 山北町 開成町 箱根町 真鶴町 湯河原町 愛川町 清川村'.split(' ');
 const MIE_TOWNS = '津市 四日市市 伊勢市 松阪市 桑名市 鈴鹿市 名張市 尾鷲市 亀山市 鳥羽市 熊野市 いなべ市 志摩市 伊賀市 木曽岬町 東員町 菰野町 朝日町 川越町 多気町 明和町 大台町 玉城町 度会町 大紀町 南伊勢町 紀北町 御浜町 紀宝町'.split(' ');
 // 名古屋市の区名から始まる住所(例: 中川区尾頭橋2-6-14)は「名古屋市」も補う
 const NAGOYA_WARD_RE = /^(千種|東|北|西|中村|中|昭和|瑞穂|熱田|中川|港|南|守山|緑|名東|天白)区/;
@@ -254,6 +331,7 @@ function prefOf(q) {
   if (GIFU_TOWNS.some(n => t.startsWith(n))) return '岐阜県';
   if (MIE_TOWNS.some(n => t.startsWith(n))) return '三重県';
   if (SHIZUOKA_TOWNS.some(n => t.startsWith(n))) return '静岡県';
+  if (KANAGAWA_TOWNS.some(n => t.startsWith(n))) return '神奈川県';
   return '愛知県';
 }
 function withPref(q) {
@@ -261,13 +339,15 @@ function withPref(q) {
   if (NAGOYA_WARD_RE.test(q)) return '愛知県名古屋市' + q;
   if (/^(葵|駿河|清水)区/.test(q)) return '静岡県静岡市' + q;     // 静岡市の区
   if (/^(中央|浜名|天竜)区/.test(q)) return '静岡県浜松市' + q;     // 浜松市の区
+  if (/^(鶴見|神奈川|港南|保土ケ谷|保土ヶ谷|旭|磯子|金沢|港北|青葉|都筑|戸塚|栄|泉|瀬谷)区/.test(q)) return '神奈川県横浜市' + q;
+  if (/^(川崎|幸|中原|高津|多摩|宮前|麻生)区/.test(q)) return '神奈川県川崎市' + q;
   return prefOf(q) + q;
 }
 // 検索結果が県や市町村だけ(番地などが合っていない)なら、その結果は使わない
 // 例: 「愛知県中川区…」で検索すると「愛知県」(県庁の位置)だけが返ってくることがある
 function isCoarseTitle(title) {
-  const t = String(title || '').replace(/^(愛知県|岐阜県|三重県|静岡県)/, '').replace(/^.{1,4}郡/, '');
-  return t === '' || /^[^市町村]{1,6}[市町村]$/.test(t) || /^(名古屋|静岡|浜松)市[^区]{1,3}区$/.test(t);
+  const t = String(title || '').replace(/^(愛知県|岐阜県|三重県|静岡県|神奈川県)/, '').replace(/^.{1,4}郡/, '');
+  return t === '' || /^[^市町村]{1,6}[市町村]$/.test(t) || /^(名古屋|静岡|浜松|横浜|川崎|相模原)市[^区]{1,4}区$/.test(t);
 }
 
 async function gsiSearch(q) {
@@ -287,7 +367,7 @@ async function osmSearch(q) {
   if (!j.length) return null;
   return { lat: +j[0].lat, lon: +j[0].lon, title: j[0].display_name, count: j.length, source: 'OpenStreetMap' };
 }
-// 住所があれば住所で、なければ現場名で位置を探す(どちらか一方でOK)。愛知県・岐阜県・三重県・静岡県に限定
+// 住所があれば住所で、なければ現場名で位置を探す(どちらか一方でOK)。愛知県・岐阜県・三重県・静岡県・神奈川県に限定
 async function geocodeAny(name, addr) {
   let g = null, errs = [];
   const tryIt = async f => { try { return await f(); } catch (e) { errs.push(e.message); return null; } };
@@ -300,7 +380,7 @@ async function geocodeAny(name, addr) {
     g = await tryIt(() => osmSearch(name)) || await tryIt(() => gsiSearch(name));
     if (g) return { ...g, byName: true };
   }
-  throw new Error(errs.length ? errs[0] : '愛知県・岐阜県・三重県・静岡県の中で位置が見つかりませんでした。住所を番地まで入れるか、現場名を正式名称で入れてください。');
+  throw new Error(errs.length ? errs[0] : '愛知県・岐阜県・三重県・静岡県・神奈川県の中で位置が見つかりませんでした。住所を番地まで入れるか、現場名を正式名称で入れてください。');
 }
 
 // 避難場所の取得(地理院 指定緊急避難場所データ タイル)
@@ -476,7 +556,7 @@ function currentLocation() {
     navigator.geolocation.getCurrentPosition(({ coords }) => {
       const { latitude: lat, longitude: lon, accuracy } = coords;
       if (!inArea(lat, lon)) {
-        reject(new Error('現在地が検索対象の4県の範囲外です。住所で検索してください。'));
+        reject(new Error('現在地が検索対象の5県の範囲外です。住所で検索してください。'));
         return;
       }
       resolve({ lat, lon, accuracy, title: '現在地', source: '端末の位置情報', count: 1, current: true });
@@ -501,7 +581,7 @@ async function run(useCurrentLocation = false) {
   lastDraw = null;
   clearTimeout(printTimer);
   if ($('printArea')) $('printArea').replaceChildren();
-  $('goBtn').disabled = true; $('currentBtn').disabled = true; $('result').classList.add('hidden'); $('copyMsg').textContent = '';
+  $('goBtn').disabled = true; $('currentBtn').disabled = $('currentMainBtn').disabled = true; $('result').classList.add('hidden'); $('copyMsg').textContent = '';
   try {
     setStatus(useCurrentLocation ? '現在地を取得中…' : '入力した地点を検索中…');
     const g = useCurrentLocation ? await currentLocation() : await geocodeAny(q, isAddr ? q : '');
@@ -513,7 +593,15 @@ async function run(useCurrentLocation = false) {
     const extras = loadExtras().map(e => toExtraShelter(e, g)).filter(s => s && s.dist <= WIDE_RADIUS);
     const all = shelters.concat(extras).sort((a, b) => a.dist - b.dist);
     const nearby = all.filter(s => s.dist <= 4000);
-    const wide = all.filter(isWideArea).sort((a, b) => (isOfficialWide(b) - isOfficialWide(a)) || (a.dist - b.dist)).slice(0, 3).map(s => ({ s, route: null, canRoute: true, wide: true }));
+    // 自治体の広域避難場所を先に並べ、そこから300m以内の推定候補は除く
+    const officialWide = (window.HINAN_WIDE || []).map(e => ({
+      name: e.name, address: e.town + (e.ward || ''), lat: e.lat, lon: e.lon,
+      hz: new Set(['広域避難場所']), kind: '広域避難場所', official: true, src: e.source,
+      dist: haversine(g.lat, g.lon, e.lat, e.lon)
+    })).filter(s => s.dist <= WIDE_RADIUS).sort((a, b) => a.dist - b.dist);
+    const inferredWide = all.filter(s => isWideArea(s) &&
+      !officialWide.some(o => haversine(o.lat, o.lon, s.lat, s.lon) <= 300));
+    const wide = officialWide.concat(inferredWide).slice(0, 3).map(s => ({ s, route: null, canRoute: true, wide: true }));
     const cands = nearby.slice(0, 5).map(s => ({ s, route: null, canRoute: true }));
     const mode = ov === 'auto' ? 'route' : ov;
     let best = null;
@@ -535,14 +623,14 @@ async function run(useCurrentLocation = false) {
     setStatus('完了');
   } catch (e) {
     setStatus('エラー: ' + e.message);
-  } finally { $('goBtn').disabled = false; $('currentBtn').disabled = false; }
+  } finally { $('goBtn').disabled = false; $('currentBtn').disabled = $('currentMainBtn').disabled = false; }
 }
 
 // 広域避難場所: 大規模な火事に対応する指定緊急避難場所、または一覧で「広域避難場所」とされているもの
 const WIDE_RADIUS = 8000;
 // 学校や公民館などの建物は除き、公園・緑地・「〇〇周辺」「〇〇一帯」などの広い場所だけを広域避難場所として扱う
 const BUILDING_RE = /(小学校|中学校|高等学校|高校|学校|学園|幼稚園|保育園|保育所|こども園|体育館|武道場|公民館|集会所|会館|センター|ホール|庁舎|役場|病院|ビル|マンション|団地|教室|図書館|美術館|博物館|施設)$/;
-// 市が「広域避難場所」として公表しているもの(一覧のPDFで確認したもの)は、優先して上に出す
+// 市が「広域避難場所」として公表しているもの(一覧のPDFで確認したもの)も広域避難場所の候補に含める
 const OFFICIAL_WIDE = ['長良公園', '岐阜メモリアルセンター'];
 function isOfficialWide(s) { return /広域避難/.test((s.kind || '') + (s.name || '')) || OFFICIAL_WIDE.some(n => String(s.name || '').includes(n)); }
 function isWideArea(s) {
@@ -665,7 +753,16 @@ function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<':
 
 // ---------- コピー・保存 ----------
 $('goBtn').onclick = () => run();
-$('currentBtn').onclick = () => run(true);
+$('currentBtn').onclick = $('currentMainBtn').onclick = () => run(true);
+const currentSearchMedia = window.matchMedia('(max-width: 600px), (pointer: coarse), (display-mode: standalone)');
+function updateCurrentSearch() {
+  const prominent = currentSearchMedia.matches || !!navigator.standalone;
+  $('currentSearch').hidden = !prominent;
+  $('currentBtn').hidden = prominent;
+}
+updateCurrentSearch();
+if (currentSearchMedia.addEventListener) currentSearchMedia.addEventListener('change', updateCurrentSearch);
+else currentSearchMedia.addListener(updateCurrentSearch);
 $('copyImg').onclick = async () => {
   try {
     const blob = await new Promise(r => $('cv').toBlob(r, 'image/png'));
@@ -763,7 +860,7 @@ $('siteQ').addEventListener('keydown', e => { if (e.key === 'Enter' && !$('goBtn
 // ブックマーク(避難ルート図くん)から開かれたとき: ?q=選択した文字 で自動検索する
 // 住所らしい文字(市区町村+番地など)なら住所欄、それ以外は現場名欄に入れる
 function looksLikeAddress(t) {
-  return /^(愛知県|岐阜県|三重県|静岡県)?\S{1,6}?(市|郡|区|町|村)/.test(t) && /[0-9０-９]|丁目|番地|字|大字/.test(t);
+  return /^(愛知県|岐阜県|三重県|静岡県|神奈川県)?\S{1,6}?(市|郡|区|町|村)/.test(t) && /[0-9０-９]|丁目|番地|字|大字/.test(t);
 }
 (function autoStart() {
   const p = new URLSearchParams(location.search);
@@ -773,6 +870,90 @@ function looksLikeAddress(t) {
   history.replaceState(null, '', location.pathname);   // 再読み込みで二重に検索しないようにURLから消す
   run();
 })();
+
+// ---------- ホーム画面に追加 ----------
+const standalone = window.matchMedia('(display-mode: standalone)');
+const ua = navigator.userAgent;
+const ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+const android = /Android/i.test(ua);
+const inApp = /Line\/|Gmail|GSA\/|Yahoo!?(?:[\s_-]*Mail|メール)|YJApp|Instagram|FBAN|FBAV|WebView|\bwv\b/i.test(ua);
+const safari = /Version\/.*Safari\//i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua);
+const browserSteps = inApp || (ios ? !safari : android && !/Chrome\/|EdgA\/|SamsungBrowser\//i.test(ua));
+let showGuide = ios || android;
+try { if (localStorage.getItem('hinanInstallDismissed') === '1') showGuide = false; } catch (_) {}
+try { if (sessionStorage.getItem('hinanInstallLater') === '1') showGuide = false; } catch (_) {}
+let installPrompt = null;
+function updateInstallGuide() {
+  const installed = standalone.matches || !!navigator.standalone;
+  $('showInstall').hidden = installed;
+  $('installGuide').hidden = installed || !showGuide;
+  const desktop = !ios && !android;
+  $('browserSteps').hidden = desktop || !browserSteps;
+  $('openSafari').hidden = !ios;
+  $('openChrome').hidden = !android;
+  $('iosSteps').hidden = !desktop && (!ios || browserSteps);
+  $('androidSteps').hidden = !desktop && (!android || browserSteps || !!installPrompt);
+  $('installBtn').hidden = !android || browserSteps || !installPrompt;
+  $('shareHint').hidden = !ios || browserSteps || $('installGuide').hidden;
+}
+updateInstallGuide();
+if (ios && !browserSteps && 'IntersectionObserver' in window) {
+  // 検索や地図の操作中は矢印を重ねない
+  new IntersectionObserver(([entry]) => {
+    $('shareHint').hidden = !entry.isIntersecting || $('installGuide').hidden;
+  }).observe($('iosSteps'));
+}
+if (standalone.addEventListener) standalone.addEventListener('change', updateInstallGuide);
+else standalone.addListener(updateInstallGuide);
+$('showInstall').onclick = () => {
+  showGuide = true;
+  updateInstallGuide();
+  $('installGuide').focus();
+  $('installGuide').scrollIntoView();
+};
+$('installLater').onclick = () => {
+  try { sessionStorage.setItem('hinanInstallLater', '1'); } catch (_) {}
+  showGuide = false;
+  updateInstallGuide();
+};
+function dismissInstallGuide() {
+  try { localStorage.setItem('hinanInstallDismissed', '1'); } catch (_) {}
+  showGuide = false;
+  updateInstallGuide();
+}
+$('installDone').onclick = dismissInstallGuide;
+$('copyInstallLink').onclick = async () => {
+  const url = location.origin + location.pathname;
+  const input = $('installUrl');
+  try {
+    await navigator.clipboard.writeText(url);
+    input.hidden = true;
+    $('installCopyMsg').textContent = 'コピーしました。SafariまたはChromeを開いて、アドレス欄に貼り付けてください';
+  } catch (_) {
+    $('installCopyMsg').textContent = '下のリンクを長押しして「コピー」を選び、SafariまたはChromeのアドレス欄に貼り付けてください。';
+    input.value = url;
+    input.hidden = false;
+    input.focus();
+    input.select();
+    input.setSelectionRange(0, url.length);
+  }
+};
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  installPrompt = e;
+  updateInstallGuide();
+});
+$('installBtn').onclick = () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  installPrompt = null;
+  updateInstallGuide();
+};
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  dismissInstallGuide();
+});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('hinan-sw.js', { scope: './hinan-route.html' }).catch(() => {});
 </script>
 </body>
 </html>
