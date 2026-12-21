@@ -56,6 +56,7 @@
   #siteQ::placeholder { color:var(--muted); opacity:1; }
   #goBtn, #currentBtn { min-height:52px; padding-inline:16px; flex:none; }
   #currentBtn { background:var(--blue-soft); border-color:transparent; }
+  #foundAddress { margin-top:8px; font-size:16px; color:var(--ink); }
   #status:not(:empty), #copyMsg:not(:empty) { margin-top:10px; }
   #status.busy::before { content:""; display:inline-block; vertical-align:-2px; width:14px; height:14px; margin-right:8px;
     border:3px solid var(--line); border-top-color:var(--blue); border-radius:50%; animation:spin .8s linear infinite; }
@@ -184,6 +185,9 @@
     <button id="currentBtn">現在地</button>
   </div>
   <div id="status" role="status"></div>
+  <div id="foundAddress" aria-live="polite" hidden>
+    <span class="note">現在地（おおよその住所）</span> <strong></strong>
+  </div>
 </div>
 
 <div id="result" class="hidden">
@@ -248,7 +252,7 @@
   <details>
     <summary>このツールについて</summary>
     <p>津波・洪水用のマンションなどの避難ビルは表示していません。</p>
-    データ: 指定避難所・指定緊急避難場所データ(国土地理院)+愛知県 指定緊急避難場所一覧のうち国のデータに未収録の分(住所から位置を推定)+市町村が独自に指定した避難場所/位置検索: 国土地理院・OpenStreetMap(現場名のみの場合)/地図: 地理院タイル(淡色・標準・写真)・OpenStreetMap/徒歩経路: OpenStreetMap contributors・Valhalla(FOSSGIS公開サーバー、1リクエスト/秒まで)。<br>
+    データ: 指定避難所・指定緊急避難場所データ(国土地理院)+愛知県 指定緊急避難場所一覧のうち国のデータに未収録の分(住所から位置を推定)+市町村が独自に指定した避難場所/位置検索: 国土地理院・OpenStreetMap(現場名のみの場合)・国土地理院の逆ジオコーダー(現在地)/地図: 地理院タイル(淡色・標準・写真)・OpenStreetMap/徒歩経路: OpenStreetMap contributors・Valhalla(FOSSGIS公開サーバー、1リクエスト/秒まで)。<br>
     検索対象は愛知県・岐阜県・三重県・静岡県・神奈川県です(住所に県名が無ければ、市町村名から県を判別して補います。判別できないときは愛知県として検索します)。<br>
     岐阜県・三重県・静岡県は国のデータに加え、岐阜市・三重県7市町(桑名市・木曽岬町・朝日町・鈴鹿市・津市・名張市・尾鷲市)の一覧と<a href="https://www.bousai-portal.pref.shizuoka.jp/refuge-list" target="_blank" rel="noopener">静岡県防災ポータルの避難所一覧</a>のうち、国のデータに無いものを収録しています。愛知県の公式一覧: <a href="https://www.pref.aichi.jp/uploaded/attachment/593307.pdf" target="_blank" rel="noopener">指定緊急避難場所一覧(PDF・2025年4月1日時点)</a><br>
     地理院の掲載情報は市町村が登録・公開同意したデータです。災害別の指定・利用条件と経路の危険箇所は、<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">自治体のハザードマップ</a>などで確認してください。
@@ -274,6 +278,7 @@
 <script src="hinan-region.js"></script>
 <script src="hinan-extra.js"></script>
 <script src="hinan-wide.js"></script>
+<script src="hinan-muni.js"></script>
 <script>
 // ============ CORE (純粋関数: テスト対象) ============
 const HAZARDS = [
@@ -655,6 +660,28 @@ function drawMemo() {
 // ---------- メイン処理 ----------
 function fmtDist(m) { return m >= 1000 ? (m / 1000).toFixed(2) + ' km' : Math.round(m) + ' m'; }
 
+async function reverseAddress(lat, lon) {
+  let timer;
+  try {
+    const controller = new AbortController();
+    timer = setTimeout(() => controller.abort(), 5000);
+    const url = 'https://mreversegeocoder.gsi.go.jp/reverse-geocoder/LonLatToAddress?lat=' + lat + '&lon=' + lon;
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) return '';
+    const { results } = await response.json();
+    const code = String(results?.muniCd ?? '');
+    if (!/^\d{1,5}$/.test(code)) return '';
+    const muni = window.HINAN_MUNI?.[code.padStart(5, '0')];
+    if (!muni) return '';
+    const town = (results.lv01Nm || '').trim();
+    return muni + (town === '-' || town === '－' ? '' : town);
+  } catch {
+    return '';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function currentLocation() {
   if (!window.isSecureContext || !navigator.geolocation) {
     return Promise.reject(new Error('現在地検索はHTTPS対応のブラウザで利用できます。住所でも検索できます。'));
@@ -722,6 +749,8 @@ function pickCandidates(nearby) {
 
 async function run(useCurrentLocation = false) {
   if ($('goBtn').disabled) return;
+  const foundAddress = $('foundAddress');
+  foundAddress.hidden = true;
   // 入力欄は1つ。住所らしければ住所として(見つからなければ現場名として)、それ以外は現場名として検索する
   const q = $('siteQ').value.trim();
   if (!q && !useCurrentLocation) { setStatus('現場名か住所を入力してください'); return; }
@@ -738,6 +767,7 @@ async function run(useCurrentLocation = false) {
   try {
     setStatus(useCurrentLocation ? '現在地を取得中…' : '入力した地点を検索中…');
     const g = useCurrentLocation ? await currentLocation() : await geocodeAny(q, isAddr ? q : '');
+    const addressPromise = useCurrentLocation ? reverseAddress(g.lat, g.lon) : null;
     const site = { name, address: useCurrentLocation ? '' : addr || g.title, lat: g.lat, lon: g.lon };
     setStatus('避難場所データを取得中…');
     // 広域避難場所は遠いことが多いので約8kmまで取得し、通常の候補は約4km以内から選ぶ
@@ -765,6 +795,7 @@ async function run(useCurrentLocation = false) {
         try { best.route = await walkRoute(site, best.s); } catch (e) { best.err = e.message; }
       }
     }
+    if (useCurrentLocation) site.address = g.address = await addressPromise;
     state = { site, mode, g, cands, wide, best, availability,
       near300: kept.filter(s => s.dist <= 300) };
     render();
@@ -774,6 +805,10 @@ async function run(useCurrentLocation = false) {
     drawMemo();
     $('result').classList.remove('hidden');
     setStatus('完了');
+    if (useCurrentLocation) {
+      foundAddress.querySelector('strong').textContent = g.address ? g.address + ' 付近' : '住所を取得できませんでした';
+      foundAddress.hidden = false;
+    }
   } catch (e) {
     setStatus('エラー: ' + e.message);
   } finally { $('goBtn').disabled = false; $('currentBtn').disabled = $('currentMainBtn').disabled = false; }
@@ -842,7 +877,8 @@ function resultText() {
 
 function memoText() {
   const { site, best } = state;
-  return '検索地点　' + (site.name || site.address) + '\n' + resultText() +
+  const start = state.g.current && site.address ? '現在地（' + site.address + '付近）' : site.name || site.address;
+  return '検索地点　' + start + '\n' + resultText() +
     (best?.s.src ? '\n出典　' + best.s.src : '');
 }
 
@@ -975,7 +1011,8 @@ $('copyImg').onclick = async () => {
 $('copyTxt').onclick = async () => {
   if (!state) return;
   const { site, mode, best } = state;
-  const cells = [site.name, site.address, [resultText(), ...resultWarnings()].join(' / ')];
+  const address = state.g.current && site.address ? site.address + '付近' : site.address;
+  const cells = [site.name, address, [resultText(), ...resultWarnings()].join(' / ')];
   try { await navigator.clipboard.writeText(cells.join('\t')); $('copyMsg').textContent = '文字をコピーしました(現場名/住所/避難先をタブ区切り)。'; }
   catch (e) { $('copyMsg').textContent = 'コピーに失敗: ' + e.message; }
 };

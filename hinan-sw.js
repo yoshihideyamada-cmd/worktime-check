@@ -1,6 +1,6 @@
 const CACHE = 'hinan-route-v2';
 const FILES = [
-  'hinan-route.html', 'hinan-pref.js', 'hinan-region.js', 'hinan-extra.js', 'hinan-wide.js',
+  'hinan-route.html', 'hinan-pref.js', 'hinan-region.js', 'hinan-extra.js', 'hinan-wide.js', 'hinan-muni.js',
   'hinan-manifest.json', 'hinan-icon-192.png', 'hinan-icon-512.png',
   'hinan-icon-maskable-512.png', 'hinan-apple-touch-icon.png'
 ].map(file => new URL(file, self.location.href).href);
