@@ -12,70 +12,114 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="避難ルート図">
 <style>
-  :root { --bd:#c8ccd2; --accent:#1f5fbf; --warn:#b45309; --ok:#15803d; }
-  * { box-sizing: border-box; }
-  body { font-family: "Meiryo","Yu Gothic",sans-serif; margin:0; padding:16px; color:#1f2937; background:#f5f6f8; }
-  h1 { font-size:18px; margin:0 0 12px; }
-  .card { background:#fff; border:1px solid var(--bd); border-radius:8px; padding:14px; margin-bottom:12px; max-width:980px; }
-  label { font-size:12px; color:#4b5563; display:block; margin-bottom:3px; }
-  input[type=text], select { width:100%; padding:7px 8px; border:1px solid var(--bd); border-radius:6px; font-size:14px; }
-  .row { display:grid; grid-template-columns: 1fr 2fr; gap:10px; margin-bottom:10px; }
-  .haz { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:13px; margin-bottom:10px; }
-  .haz label { display:inline-flex; align-items:center; gap:4px; color:#1f2937; font-size:13px; margin:0; }
-  button { padding:8px 14px; border:1px solid var(--accent); background:var(--accent); color:#fff; border-radius:6px; font-size:14px; cursor:pointer; }
-  button.sub { background:#fff; color:var(--accent); }
-  button:disabled { opacity:.5; cursor:default; }
-  .btns { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-  #naviActions { display:flex; flex-direction:column; gap:4px; }
-  #naviBtn { padding:10px 16px; background:#ea580c; border-color:#ea580c; font-size:16px; font-weight:bold; }
-  #naviBtn:disabled { background:#6b7280; border-color:#6b7280; }
-  #naviActions .link { padding:4px; border:none; background:none; color:var(--accent); font-size:12px; text-decoration:underline; }
-  #naviDialog { width:320px; max-width:90%; padding:16px; border:none; border-radius:10px; }
-  #naviDialog::backdrop { background:rgba(0,0,0,.4); }
-  #naviDialog button { width:100%; padding:12px; font-size:16px; }
-  #naviDialog button + button { margin-top:10px; }
-  #status { font-size:13px; color:#4b5563; margin-left:6px; }
-  #currentSearch { margin-bottom:12px; }
-  #currentMainBtn { width:100%; min-height:56px; border-radius:10px; font-size:18px; font-weight:bold; white-space:normal; margin-bottom:12px; }
-  #currentBtn[hidden] + #status { flex:0 0 100%; min-width:0; margin-left:0; font-size:14px; line-height:1.6; overflow-wrap:anywhere; }
-  #currentBtn[hidden] + #status:empty { display:none; }
-  .badge { display:inline-block; font-size:12px; padding:2px 8px; border-radius:10px; margin-right:6px; }
-  .b-ok { background:#dcfce7; color:var(--ok); }
-  .b-warn { background:#fef3c7; color:var(--warn); }
-  .b-info { background:#e0ecff; color:var(--accent); }
-  table { border-collapse:collapse; width:100%; font-size:13px; }
-  th, td { border:1px solid var(--bd); padding:5px 7px; text-align:left; vertical-align:top; }
-  th { background:#f0f2f5; white-space:nowrap; }
-  tr.best td { background:#eef5ff; }
-  canvas { max-width:100%; border:1px solid var(--bd); border-radius:6px; }
-  .note { font-size:12px; color:#6b7280; line-height:1.6; }
-  .hidden { display:none; }
-  .tableWrap { overflow-x:auto; }
-  #installGuide { background:#eef5ff; border:2px solid var(--accent); font-size:16px; line-height:1.6; }
-  #installGuide h2 { margin:0 0 12px; color:var(--accent); font-size:19px; line-height:1.5; }
+  :root {
+    --ink:#172033; --muted:#55607a; --line:#d9dfea; --page:#eef2f8; --surface:#fff;
+    --blue:#1f5fbf; --blue-soft:#e8f0fc; --orange:#c2410c;
+    --amber-bg:#fff7ed; --amber-line:#fdba74; --amber-ink:#9a3412;
+    --shadow:0 3px 12px rgb(23 32 51 / 7%);
+  }
+  * { box-sizing:border-box; }
+  [hidden], .hidden { display:none !important; }
+  body { margin:0; background:var(--page); color:var(--ink); overflow-wrap:anywhere;
+    font:16px/1.6 "Hiragino Sans","Noto Sans JP","Yu Gothic UI",Meiryo,system-ui,sans-serif; }
+  header { background:var(--blue); color:white; padding:calc(14px + env(safe-area-inset-top, 0px)) 0 14px; }
+  h1, main { max-width:1120px; margin:auto; padding:0 16px; }
+  h1 { font-size:clamp(20px, 5vw, 26px); }
+  h1 span { display:block; font-size:14px; font-weight:400; }
+  main, #result { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
+  main { padding-block:16px calc(32px + env(safe-area-inset-bottom, 0px)); }
+  .card, dialog { min-width:0; padding:16px; border:0; border-radius:14px; background:var(--surface); box-shadow:var(--shadow); }
+  h2, p { margin:0; }
+  h2 { font-size:20px; line-height:1.4; }
+  .note, footer { color:var(--muted); font-size:14px; }
+  :focus-visible { outline:3px solid var(--ink); outline-offset:3px; }
+  button, input, select, textarea { min-height:48px; min-width:0; max-width:100%; font:inherit; font-size:16px;
+    border-radius:10px; padding:8px 10px; background:white; color:var(--ink); border:1px solid var(--muted); }
+  input, select, textarea { display:block; width:100%; }
+  textarea { resize:vertical; }
+  label { display:block; font-size:16px; font-weight:bold; color:var(--ink); margin-bottom:6px; }
+  button, summary, a { color:var(--blue); cursor:pointer; }
+  button { border:1.5px solid var(--blue); font-weight:bold; }
+  button:disabled { cursor:default; }
+  button:disabled:not([aria-current]) { opacity:.6; }
+  button:enabled:active { filter:brightness(.91); }
+  .link { background:none; border:none; text-decoration:underline; text-underline-offset:3px; font-size:14px; padding-inline:0; }
+  details { margin-top:12px; border-top:1px solid var(--line); }
+  summary { font-weight:bold; font-size:16px; min-height:48px; padding:11px 0; }
+  details:not([open]) { margin-bottom:-10px; }
+  .actions { display:flex; align-items:stretch; gap:8px; }
+  #currentMainBtn, #naviDialog button:not(.sub) { background:var(--blue); color:white; }
+  #currentMainBtn { min-height:60px; font-size:20px; width:100%; }
+  .divider { display:flex; align-items:center; gap:12px; margin:12px 0; }
+  .divider::before, .divider::after { content:""; height:1px; flex:1; background:var(--line); }
+  #siteQ { flex:1; height:52px; }
+  #siteQ::placeholder { color:var(--muted); opacity:1; }
+  #goBtn, #currentBtn { min-height:52px; padding-inline:16px; flex:none; }
+  #currentBtn { background:var(--blue-soft); border-color:transparent; }
+  #status:not(:empty), #copyMsg:not(:empty) { margin-top:10px; }
+  #status.busy::before { content:""; display:inline-block; vertical-align:-2px; width:14px; height:14px; margin-right:8px;
+    border:3px solid var(--line); border-top-color:var(--blue); border-radius:50%; animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  /* 避難先とナビ */
+  #judge { scroll-margin-top:16px; }
+  #destinationLabel { font-size:14px; font-weight:bold; color:var(--blue); margin-bottom:4px; }
+  #destinationLabel.wide { color:var(--amber-ink); }
+  #destinationName { font-size:clamp(24px, 5vw, 26px); }
+  #distance { display:flex; align-items:baseline; flex-wrap:wrap; gap:0 12px; font-size:22px; margin-top:6px; }
+  #distance span { font-size:16px; color:var(--muted); }
+  #naviBtn { width:100%; margin-top:14px; min-height:56px; font-size:18px; background:var(--orange); color:white; border:0; }
+  #naviBtn svg { vertical-align:middle; margin-left:8px; }
+  #naviActions .link { display:block; width:100%; }
+  #naviDialog { width:min(90%, 340px); }
+  #naviDialog::backdrop { background:rgb(23 32 51 / 45%); }
+  #naviDialog button { width:100%; }
+  #naviDialog button + button, #opening, #warnings { margin-top:10px; }
+  #warnings, #wideBox { background:var(--amber-bg); color:var(--amber-ink); }
+  #warnings { padding:10px 12px; border-left:4px solid var(--amber-line); }
+  #warnings p + p, #judge details p + p, #facilityInfo:not(:empty) + p { margin-top:8px; }
+  #judge details b { color:var(--ink); }
+  #cv { display:block; width:100%; height:auto; border-radius:10px; }
+  #mapBlock .actions { margin-top:12px; }
+  #mapBlock button { width:100%; }
+  #mapBlock details button, #mapBlock select, #memo { margin-bottom:8px; }
+
+  /* 候補の行全体を押せるようにする */
+  #wideBox { border:2px solid var(--amber-line); }
+  #wideBox p { margin-top:4px; font-size:14px; }
+  #tbl, #wideTbl { margin-top:10px; }
+  .pick { display:grid; grid-template-columns:28px minmax(0,1fr) auto; align-items:center; gap:10px;
+    width:100%; text-align:left; border:0; border-radius:0; border-top:1px solid var(--line);
+    padding:12px 6px; background:transparent; color:var(--ink); overflow-wrap:anywhere; }
+  .pick[aria-current] { background:var(--blue-soft); border-left:4px solid var(--blue); padding-left:2px; }
+  .number, .selected { font-size:14px; text-align:center; border-radius:20px; background:var(--blue-soft); color:var(--blue); }
+  .number { line-height:28px; }
+  .selected, [aria-current] .number { background:var(--blue); color:white; }
+  .selected { padding:2px 7px; }
+  .pick .note { display:block; font-weight:400; }
+  .pick:not([aria-current])::after { content:""; width:9px; height:9px; border:solid var(--blue); border-width:2px 2px 0 0; transform:rotate(45deg); }
+  footer a { display:inline-block; min-height:48px; max-width:100%; padding-block:13px; }
+  footer details { margin-top:0; }
+  footer label { margin-top:16px; }
+  #installTitle { font-size:16px; margin-bottom:8px; }
+  #installGuide .actions { flex-wrap:wrap; align-items:center; gap:4px 12px; }
   #installGuide p { margin:8px 0; }
-  #installGuide button, #installGuide input { font-size:16px; min-height:46px; width:100%; }
-  #installGuide button { font-weight:bold; }
-  #installGuide .btns { margin-top:14px; }
-  #installGuide .sub { flex:1 0 auto; width:auto; padding:10px; }
-  #installGuide svg { vertical-align:middle; color:var(--accent); }
-  #installGuide #installBtn, #installGuide #copyInstallLink { font-size:18px; padding:14px; }
-  #showInstall { background:none; color:var(--accent); border:0; text-decoration:underline; padding:0; min-height:44px; }
+  #installGuide svg { vertical-align:middle; color:var(--blue); }
+  #installSteps { margin-top:12px; }
+  @media (min-width:900px) {
+    #result { grid-template-columns:380px minmax(0,1fr); grid-template-areas:"destination map" "near map" "wide map"; grid-template-rows:auto auto 1fr; align-items:start; }
+    #judge { grid-area:destination; }
+    #mapBlock { grid-area:map; position:sticky; top:16px; max-height:calc(100vh - 32px); overflow:auto; }
+    #nearBox { grid-area:near; }
+    #wideBox { grid-area:wide; }
+  }
   #shareHint { position:fixed; bottom:calc(8px + env(safe-area-inset-bottom, 0px)); left:50%; transform:translateX(-50%);
     pointer-events:none; text-align:center; color:#fff; font-weight:bold; white-space:nowrap; z-index:10; }
-  #shareHint span { background:var(--accent); border-radius:18px; padding:6px 12px; }
-  #shareHint::after { content:"↓"; display:block; color:var(--accent); font-size:36px; line-height:1.2;
+  #shareHint span { background:var(--blue); border-radius:18px; padding:6px 12px; }
+  #shareHint::after { content:"↓"; display:block; color:var(--blue); font-size:36px; line-height:1.2;
     text-shadow:0 0 4px #fff; animation:shareBounce 1s ease-in-out infinite; }
   @keyframes shareBounce { 50% { transform:translateY(6px); } }
-  @media (prefers-reduced-motion: reduce) { #shareHint::after { animation:none; } }
-  @media (max-width: 600px) {
-    body { padding:10px; overflow-wrap:anywhere; }
-    .row { grid-template-columns:minmax(0, 1fr); }
-    #naviActions { width:100%; }
-    #tbl { min-width:740px; }
-    canvas { width:100%; height:auto; }
-    button { max-width:100%; white-space:normal; }
-  }
+  @media (prefers-reduced-motion: reduce) { #shareHint::after, #status.busy::before { animation:none; } }
   /* 印刷時は地図(メモ欄つき)だけを A4縦1枚に出す */
   #printArea { display:none; }
   @page { size: A4 portrait; margin: 8mm; }
@@ -88,106 +132,137 @@
 </style>
 </head>
 <body>
-<h1>避難場所・ルート図くん<span style="font-size:13px;font-weight:normal;color:#6b7280;margin-left:8px">愛知県・岐阜県・三重県・静岡県・神奈川県</span></h1>
-
+<header>
+  <h1>【避難場所ルート図くん】<span>対応地域・愛知岐阜三重静岡神奈川</span></h1>
+</header>
+<main>
 <section id="installGuide" class="card" aria-labelledby="installTitle" tabindex="-1" hidden>
-  <h2 id="installTitle">📱 このツールをホーム画面に追加すると、次からアイコンを押すだけで使えます</h2>
-  <button id="installBtn" type="button" hidden>ホーム画面に追加する</button>
-  <div id="iosSteps" hidden>
-    <b>iPhone・iPad（Safari）</b>
-    <p>① 画面の一番下にある
-      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M8 9H4v13h16V9h-4M12 15V2M7 7l5-5 5 5"/>
-      </svg><b>共有ボタン</b>（□に↑のマーク）を押す</p>
-    <p>② 下にスクロールして「ホーム画面に追加」を押す</p>
-    <p>③ 右上の「追加」を押す</p>
-    <div id="shareHint" aria-hidden="true" hidden><span>ここ（共有ボタン）を押す</span></div>
+  <h2 id="installTitle">ホーム画面に追加すると、すぐ開けます</h2>
+  <div class="actions">
+    <button id="installBtn" hidden>ホーム画面に追加する</button>
+    <button id="installMore" aria-controls="installSteps" aria-expanded="false">追加のしかたを見る</button>
+    <button id="installLater" class="link">あとで</button>
   </div>
-  <div id="androidSteps" hidden>
-    <b>Android</b>
-    <p>① 右上の <b>︙</b> を押す</p>
-    <p>② 「ホーム画面に追加」または「アプリをインストール」を押す</p>
-    <p>③ 「追加」を押す</p>
-  </div>
-  <div id="browserSteps" hidden>
-    <b>このままでは追加できません。ブラウザで開き直してください</b>
-    <p id="openSafari">右下（または右上）の … や 共有 から「Safariで開く」を選ぶ</p>
-    <p id="openChrome">右上の ︙ から「ブラウザで開く」（Chromeで開く）を選ぶ</p>
-    <button id="copyInstallLink" type="button">リンクをコピー</button>
-    <p id="installCopyMsg" role="status"></p>
-    <input id="installUrl" type="text" readonly aria-label="コピーするリンク" hidden>
-  </div>
-  <div class="btns">
-    <button id="installLater" class="sub" type="button">あとで</button>
-    <button id="installDone" class="sub" type="button">追加しました／表示しない</button>
+  <div id="installSteps" hidden>
+    <div id="iosSteps" hidden>
+      <b>iPhone・iPad（Safari）</b>
+      <p>① 画面の一番下にある
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M8 9H4v13h16V9h-4M12 15V2M7 7l5-5 5 5"/>
+        </svg><b>共有ボタン</b>（□に↑のマーク）を押す</p>
+      <p>② 下にスクロールして「ホーム画面に追加」を押す</p>
+      <p>③ 右上の「追加」を押す</p>
+      <div id="shareHint" aria-hidden="true" hidden><span>ここ（共有ボタン）を押す</span></div>
+    </div>
+    <div id="androidSteps" hidden>
+      <b>Android</b>
+      <p>① 右上の <b>︙</b> を押す</p>
+      <p>② 「ホーム画面に追加」または「アプリをインストール」を押す</p>
+      <p>③ 「追加」を押す</p>
+    </div>
+    <div id="browserSteps" hidden>
+      <b>このままでは追加できません。ブラウザで開き直してください</b>
+      <p id="openSafari">右下（または右上）の … や 共有 から「Safariで開く」を選ぶ</p>
+      <p id="openChrome">右上の ︙ から「ブラウザで開く」（Chromeで開く）を選ぶ</p>
+      <button id="copyInstallLink" type="button">リンクをコピー</button>
+      <p id="installCopyMsg" role="status"></p>
+      <input id="installUrl" type="text" readonly aria-label="コピーするリンク" hidden>
+    </div>
+    <button id="installDone" class="link">表示しない</button>
   </div>
 </section>
 
 <div class="card">
   <div id="currentSearch" hidden>
-    <button id="currentMainBtn" type="button">📍 現在地から最寄りの避難場所を探す</button>
-    <div class="note">位置情報の利用を「許可」してください。住所や現場名で探す場合は下に入力してください。</div>
+    <button id="currentMainBtn">📍 現在地から探す</button>
+    <div class="divider note">または</div>
   </div>
-  <div style="margin-bottom:10px">
-    <label>施設名・現場名または住所</label><input type="text" id="siteQ" placeholder="施設の正式名称、または市区町村から番地まで">
+  <label for="siteQ">住所・現場名</label>
+  <div class="actions">
+    <input type="text" id="siteQ" placeholder="例：名古屋市中区栄3-1-1">
+    <button id="goBtn">検索</button>
+    <button id="currentBtn">現在地</button>
   </div>
-  <div class="note" style="margin-bottom:10px">現場名または住所から、近くの避難施設を検索します。施設の区分と対応する災害は、検索結果で確認できます。</div>
-  <details style="margin-bottom:10px;font-size:12px;color:#6b7280">
-    <summary style="cursor:pointer">判定を手動で変える(通常は不要)</summary>
-    <select id="override" style="margin-top:6px;max-width:340px">
+  <div id="status" role="status"></div>
+</div>
+
+<div id="result" class="hidden">
+  <section id="judge" class="card" aria-labelledby="destinationName" tabindex="-1">
+    <p id="destinationLabel"></p>
+    <h2 id="destinationName"></h2>
+    <div id="distance"></div>
+    <p id="routeMissing" class="note">徒歩ルートを取得できませんでした</p>
+    <p id="address" class="note"></p>
+    <div id="naviActions">
+      <button id="naviBtn" disabled>経路ナビをする<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+      <button id="naviOther" class="link" hidden>ほかの地図アプリで開く</button>
+      <button id="naviChange" class="link" hidden>ナビに使う地図アプリを変える</button>
+    </div>
+    <div id="warnings"></div>
+    <p id="opening" class="note">開設状況は市町村の情報を確認してください。</p>
+    <details class="note">
+      <summary>くわしい情報</summary>
+      <div id="facilityInfo"></div>
+      <p id="geoInfo"></p>
+      <p id="nearInfo"></p>
+    </details>
+  </section>
+
+  <div id="mapBlock" class="card">
+    <canvas id="cv" width="1200" height="820"></canvas>
+    <div class="actions">
+      <button id="printMap">印刷</button>
+      <button id="dlPdf">PDF保存</button>
+    </div>
+    <div id="copyMsg" role="status" class="note"></div>
+    <details>
+      <summary>地図の設定・コピー</summary>
+      <label for="baseMap">地図の種類</label>
+      <select id="baseMap">
+        <option value="osm">OpenStreetMap</option>
+        <option value="pale">淡色地図</option>
+        <option value="std">詳しい地図(標準)</option>
+        <option value="photo">航空写真</option>
+      </select>
+      <label for="memo">地図に入れる文字</label>
+      <textarea id="memo" rows="3"></textarea>
+      <button id="copyImg">地図をコピー</button>
+      <button id="copyTxt">避難先をコピー（Excel用）</button>
+      <button id="dlImg">画像で保存</button>
+    </details>
+  </div>
+
+  <section id="nearBox" class="card">
+    <h2>近くの避難場所</h2>
+    <div id="tbl"></div>
+  </section>
+  <section id="wideBox" class="card">
+    <h2>広域避難場所</h2>
+    <p>大きな火事などで広い場所へ逃げるとき</p>
+    <div id="wideTbl"></div>
+  </section>
+</div>
+
+<footer class="card">
+  <button id="showInstall" class="link" aria-controls="installGuide">ホーム画面に追加する</button>
+  <details>
+    <summary>このツールについて</summary>
+    <p>津波・洪水用のマンションなどの避難ビルは表示していません。</p>
+    データ: 指定避難所・指定緊急避難場所データ(国土地理院)+愛知県 指定緊急避難場所一覧のうち国のデータに未収録の分(住所から位置を推定)+市町村が独自に指定した避難場所/位置検索: 国土地理院・OpenStreetMap(現場名のみの場合)/地図: 地理院タイル(淡色・標準・写真)・OpenStreetMap/徒歩経路: OpenStreetMap contributors・Valhalla(FOSSGIS公開サーバー、1リクエスト/秒まで)。<br>
+    検索対象は愛知県・岐阜県・三重県・静岡県・神奈川県です(住所に県名が無ければ、市町村名から県を判別して補います。判別できないときは愛知県として検索します)。<br>
+    岐阜県・三重県・静岡県は国のデータに加え、岐阜市・三重県7市町(桑名市・木曽岬町・朝日町・鈴鹿市・津市・名張市・尾鷲市)の一覧と<a href="https://www.bousai-portal.pref.shizuoka.jp/refuge-list" target="_blank" rel="noopener">静岡県防災ポータルの避難所一覧</a>のうち、国のデータに無いものを収録しています。愛知県の公式一覧: <a href="https://www.pref.aichi.jp/uploaded/attachment/593307.pdf" target="_blank" rel="noopener">指定緊急避難場所一覧(PDF・2025年4月1日時点)</a><br>
+    地理院の掲載情報は市町村が登録・公開同意したデータです。災害別の指定・利用条件と経路の危険箇所は、<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">自治体のハザードマップ</a>などで確認してください。
+    <label for="override">判定を手動で変える（通常は不要）</label>
+    <select id="override">
       <option value="auto">自動判定</option>
       <option value="onsite">敷地内で避難（手動・ルートなし）</option>
       <option value="route">近隣へ避難(ルートを表示)</option>
       <option value="wait">現地待機(病院・施設の避難計画による)</option>
     </select>
   </details>
-  <div class="btns">
-    <button id="goBtn">検索・ルート図を作成</button>
-    <button id="currentBtn" class="sub" type="button">現在地で検索</button>
-    <span id="status"></span>
-  </div>
-</div>
-
-<div id="result" class="card hidden">
-  <div id="judge" style="margin-bottom:8px"></div>
-  <div id="geoInfo" class="note" style="margin-bottom:4px"></div>
-  <div id="nearInfo" class="note" style="margin-bottom:8px"></div>
-  <div class="tableWrap"><table id="tbl"></table></div>
-  <div class="note">「広域」は、大規模な火事などで広い場所へ避難する場合の広域避難場所です。</div>
-  <label>地図のメモ欄(ここを直すと地図に反映されます)</label>
-  <textarea id="memo" rows="3" style="width:100%;padding:7px 8px;border:1px solid var(--bd);border-radius:6px;font-size:14px;font-family:inherit"></textarea>
-  <div style="margin:12px 0 6px" id="mapBlock">
-    <canvas id="cv" width="1200" height="820"></canvas>
-  </div>
-  <div class="btns">
-    <div id="naviActions">
-      <button id="naviBtn" disabled>経路ナビをする</button>
-      <button id="naviOther" class="link" hidden>ほかの地図アプリで開く</button>
-      <button id="naviChange" class="link" hidden>ナビに使う地図アプリを変える</button>
-    </div>
-    <label style="display:inline-flex;align-items:center;gap:4px;margin:0;font-size:13px;color:#1f2937">地図の種類
-      <select id="baseMap" style="width:auto;padding:5px 6px;font-size:13px">
-        <option value="osm">OpenStreetMap</option>
-        <option value="pale">淡色地図</option>
-        <option value="std">詳しい地図(標準)</option>
-        <option value="photo">航空写真</option>
-      </select></label>
-    <button id="printMap">地図を印刷</button>
-    <button id="dlPdf">PDFで保存</button>
-    <button id="copyImg" class="sub">ルート図をコピー(画像)</button>
-    <button id="copyTxt" class="sub">避難先をコピー(Excel貼付用の1行)</button>
-    <button id="dlImg" class="sub">PNG保存</button>
-    <span id="copyMsg" class="note"></span>
-  </div>
-</div>
-
-<div class="card note">
-  <button id="showInstall" type="button" aria-controls="installGuide">ホーム画面に追加する方法を表示</button><br>
-  データ: 指定避難所・指定緊急避難場所データ(国土地理院)+愛知県 指定緊急避難場所一覧のうち国のデータに未収録の分(住所から位置を推定)+市町村が独自に指定した避難場所/位置検索: 国土地理院・OpenStreetMap(現場名のみの場合)/地図: 地理院タイル(淡色・標準・写真)・OpenStreetMap/徒歩経路: OpenStreetMap contributors・Valhalla(FOSSGIS公開サーバー、1リクエスト/秒まで)。<br>
-  検索対象は愛知県・岐阜県・三重県・静岡県・神奈川県です(住所に県名が無ければ、市町村名から県を判別して補います。判別できないときは愛知県として検索します)。<br>
-  岐阜県・三重県・静岡県は国のデータに加え、岐阜市・三重県7市町(桑名市・木曽岬町・朝日町・鈴鹿市・津市・名張市・尾鷲市)の一覧と<a href="https://www.bousai-portal.pref.shizuoka.jp/refuge-list" target="_blank" rel="noopener">静岡県防災ポータルの避難所一覧</a>のうち、国のデータに無いものを収録しています。愛知県の公式一覧: <a href="https://www.pref.aichi.jp/uploaded/attachment/593307.pdf" target="_blank" rel="noopener">指定緊急避難場所一覧(PDF・2025年4月1日時点)</a><br>
-  地理院の掲載情報は市町村が登録・公開同意したデータです。災害別の指定・利用条件と経路の危険箇所は、<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">自治体のハザードマップ</a>などで確認してください。
-</div>
+</footer>
+</main>
+<div id="printArea"></div>
 
 <dialog id="naviDialog" aria-label="ナビに使う地図アプリ">
   <button id="naviGoogle">Googleマップでナビ</button>
@@ -331,7 +406,12 @@ const safari = /Version\/.*Safari\//i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/i.t
 const browserSteps = inApp || (ios ? !safari : android && !/Chrome\/|EdgA\/|SamsungBrowser\//i.test(ua));
 let state = null;   // 直近の結果
 
-function setStatus(t) { $('status').textContent = t || ''; }
+function setStatus(t) {
+  const status = $('status');
+  status.textContent = t || '';
+  status.classList.toggle('hidden', t === '完了');
+  status.classList.toggle('busy', !!t && t.endsWith('中…'));
+}
 
 // 対象: 愛知県・岐阜県・三重県・静岡県・神奈川県(各県の範囲は少し余裕を持たせた外枠)
 const PREFS = {
@@ -595,6 +675,51 @@ function currentLocation() {
   });
 }
 
+const N = s => String(s || '').normalize('NFKC').replace(/\s+/g, '');
+const SPECIAL = /広域避難|津波一[次時]避難場所/;
+const TSUNAMI_PUBLIC = /避難タワー|命山/;
+const PLACE_END = /(公園|緑地|広場|グラウンド|グランド|運動場|小学校|中学校|高等学校|高校|大学)(\(.*\))?$/;
+const DENY = /駐車場|駐輪場|マンション|ハイツ|コーポ|レジデンス|アパート|団地|住宅|社宅|寮|ホテル|旅館|民宿|株式会社|有限会社|\(株\)|\(有\)|店$|支店|営業所|工場|倉庫|ショッピング|イオン|スーパー|パチンコ|デイサービス|老人ホーム|病院|医院|クリニック|歩道橋|タワー|立体(?!育)/;
+const OPEN = /小学校|中学校|義務教育学校|高等学校|高校|中等教育学校|支援学校|養護学校|大学|高専|高等専門学校|学園|学院|学校|公園|緑地|広場|運動場|グラウンド|グランド|球場|競技場|スポーツ|河川敷/;
+const PUB = /公民館|市民館|市民センター|コミュニティ|交流館|交流センター|体育館|武道館|文化会館|文化センター|福祉会館|総合センター|防災センター|生涯学習|ふれあいセンター|支所|市役所|町役場|村役場|区役所|アリーナ|ドーム/;
+function isSchool(s) { return /小学校|中学校|義務教育学校/.test(N(s.name)) && isPractical(s); }
+function isPractical(s) {
+  const n = N(s.name);
+  if (SPECIAL.test(s.kind || '')) return true;
+  if (TSUNAMI_PUBLIC.test(n) || PLACE_END.test(n)) return true;
+  if (DENY.test(n)) return false;
+  return OPEN.test(n) || PUB.test(n) || s.hz.has('指定避難所') || s.kind === '避難所';
+}
+function siteKey(s) {
+  const n = N(s.name).replace(/\(.*?\)|【.*?】/g, '').replace(/附属/g, '付属');
+  const m = n.match(/^.{2,}(?:小学校|中学校|義務教育学校|高等学校|高校)/) || n.match(/^.{2,}大学(?=キャンパス|体育館|グラウンド|グランド|$)/);
+  return m ? m[0] : n.replace(/((第?[一二三四1-4])?体育館|グラウンド|グランド|運動場|校庭|校舎|武道場|屋上)+$/, '');
+}
+
+function mergeSites(sites) {
+  const kept = [], byKey = new Map();
+  for (const s of sites) {
+    const key = siteKey(s);
+    const same = byKey.get(key) || [];
+    if (same.some(o => haversine(o.lat, o.lon, s.lat, s.lon) <= 300)) continue;
+    same.push(s);
+    byKey.set(key, same);
+    kept.push(s);
+  }
+  return kept;
+}
+
+function pickCandidates(nearby) {
+  const practical = nearby.filter(isPractical);
+  const kept = mergeSites(practical.length ? practical : nearby);
+  const cands = kept.slice(0, 5);
+  if (cands.length === 5 && !cands.some(isSchool)) {
+    const school = kept.find(isSchool);
+    if (school) cands[4] = school;
+  }
+  return { kept, cands: cands.map(s => ({ s, route: null, canRoute: true })) };
+}
+
 async function run(useCurrentLocation = false) {
   if ($('goBtn').disabled) return;
   // 入力欄は1つ。住所らしければ住所として(見つからなければ現場名として)、それ以外は現場名として検索する
@@ -629,8 +754,8 @@ async function run(useCurrentLocation = false) {
     })).filter(s => s.dist <= WIDE_RADIUS).sort((a, b) => a.dist - b.dist);
     const inferredWide = all.filter(s => isWideArea(s) &&
       !officialWide.some(o => haversine(o.lat, o.lon, s.lat, s.lon) <= 300));
-    const wide = officialWide.concat(inferredWide).slice(0, 3).map(s => ({ s, route: null, canRoute: true, wide: true }));
-    const cands = nearby.slice(0, 5).map(s => ({ s, route: null, canRoute: true }));
+    const wide = mergeSites(officialWide.concat(inferredWide)).slice(0, 3).map(s => ({ s, route: null, canRoute: true, wide: true }));
+    const { kept, cands } = pickCandidates(nearby);
     const mode = ov === 'auto' ? 'route' : ov;
     let best = null;
     if (mode === 'route') {
@@ -641,7 +766,7 @@ async function run(useCurrentLocation = false) {
       }
     }
     state = { site, mode, g, cands, wide, best, availability,
-      near300: nearby.filter(s => s.dist <= 300) };
+      near300: kept.filter(s => s.dist <= 300) };
     render();
     $('memo').value = memoText();
     setStatus('地図を描画中…');
@@ -661,8 +786,12 @@ const BUILDING_RE = /(小学校|中学校|高等学校|高校|学校|学園|幼�
 // 市が「広域避難場所」として公表しているもの(一覧のPDFで確認したもの)も広域避難場所の候補に含める
 const OFFICIAL_WIDE = ['長良公園', '岐阜メモリアルセンター'];
 function isOfficialWide(s) { return /広域避難/.test((s.kind || '') + (s.name || '')) || OFFICIAL_WIDE.some(n => String(s.name || '').includes(n)); }
+const SMALL_PARK = /\d号公園|第\d+公園|児童公園|児童遊園|ちびっこ|ちびっ子|こども広場|子供広場|街区公園/;
+const WIDE_DENY = /株式会社|有限会社|\(株\)|\(有\)|店$|ホテル|旅館|医療院|病院|作業所|ホーム|保育|幼稚園|こども園|園舎|校舎|団地|ハイツ|マンション|駐車場/;
 function isWideArea(s) {
   if (isOfficialWide(s)) return true;
+  const n = N(s.name).replace(/\(.*?\)/g, '');
+  if (SMALL_PARK.test(n) || WIDE_DENY.test(n)) return false;
   return !!(s.hz && s.hz.has('大規模な火事')) && !BUILDING_RE.test(String(s.name || '').replace(/[\s　]+/g, ''));
 }
 function facilityUse(s) {
@@ -678,6 +807,8 @@ function facilityUse(s) {
 function resultWarnings() {
   const { mode, best, availability, g } = state;
   const warnings = [];
+  if ([state.site.address, g.title].some(a => /伊勢原市|山北町|寒川町/.test(a)))
+    warnings.push('この市町は避難場所データがほとんど無いため、近隣の場所が表示されることがあります。市町の防災マップを確認してください。');
   if (availability !== 'ok') warnings.push(availability === 'failed' ?
     '地理院データ取得失敗。自治体の最新資料を確認してください。' :
     '地理院データの一部を取得できません。自治体の最新資料を確認してください。');
@@ -715,13 +846,54 @@ function memoText() {
     (best?.s.src ? '\n出典　' + best.s.src : '');
 }
 
-function render() {
+function walkTime(route) {
+  return '徒歩 約' + Math.max(1, Math.round(route.sec / 60)) + '分';
+}
+
+// 画面では行動に関わる注意だけを表示し、地図用の注意文はそのまま使う
+function renderDestination() {
+  const { mode, g, site, availability, best, cands } = state;
+  const s = naviDestination();
+  const route = best?.route;
+  const label = $('destinationLabel');
+  label.hidden = !s;
+  label.classList.toggle('wide', !!best?.wide);
+  label.textContent = !s ? '' : best.wide ? '広域避難場所' :
+    best === cands[0] ? 'いちばん近い避難場所' : '選んだ避難場所';
+  const emptyTitle = availability === 'ok' ? '避難場所が見つかりません' : '避難場所を確認できません';
+  $('destinationName').textContent = s ? s.name : mode === 'route' ? emptyTitle : resultText();
+  $('distance').innerHTML = !s ? '' : route
+    ? `<strong>${walkTime(route)}</strong><span>${fmtDist(route.meters)}</span>`
+    : `<strong>直線 ${fmtDist(s.dist)}</strong>`;
+  $('routeMissing').hidden = !s || !!route;
+  $('address').textContent = s?.address || '';
+  $('naviActions').hidden = !s;
   updateNavi();
-  const { mode, g, cands, best } = state;
-  const badge = mode === 'onsite' ? '<span class="badge b-warn">敷地内避難（手動）</span>'
-              : mode === 'wait' ? '<span class="badge b-warn">現地待機(要確認)</span>'
-              : '<span class="badge b-info">近くの避難施設</span>';
-  $('judge').innerHTML = badge + `<b>${resultText().replace(/</g, '&lt;')}</b><div class="note">${resultWarnings().map(esc).join('<br>')}</div>`;
+
+  const warnings = [];
+  if ([site.address, g.title].some(a => /伊勢原市|山北町|寒川町/.test(a)))
+    warnings.push('この市町は避難場所のデータが少ないため、市町の防災マップを確認してください。');
+  if (availability !== 'ok') warnings.push(availability === 'failed' ?
+    '地理院データを取得できません。自治体の最新資料を確認してください。' :
+    '地理院データの一部を取得できません。自治体の最新資料を確認してください。');
+  if (mode === 'route' && !s && availability === 'ok')
+    warnings.push('約4 km以内の取得済みデータに該当施設がありません。自治体の最新資料を確認してください。');
+  if (s?.approximate) warnings.push('施設の位置は目安です');
+  if (g.current && g.accuracy > 100)
+    warnings.push('現在地がずれている可能性があります（約' + Math.round(g.accuracy) + 'm）');
+  if (g.byName) warnings.push('検索した場所が合っているか地図で確認してください');
+  $('warnings').hidden = !warnings.length;
+  $('warnings').innerHTML = warnings.map(w => `<p>${esc(w)}</p>`).join('');
+
+  const info = [];
+  if (s) {
+    const source = s.src || (s.extra ? (s.town || '市町村') + 'の独自指定' : s.official ? '自治体の指定施設' : '国土地理院');
+    info.push(['対応災害', facilityUse(s).replace(/^対応災害：/, '')],
+      ['種別', best.wide ? '広域避難場所' : typeOf(s)],
+      ['出典・備考', [source, s.note].filter(Boolean).join(' / ')],
+      ['経路の注意', route ? '経路は平常時の目安です。入口や危険箇所は自治体のハザードマップ等で確認してください。' : '徒歩経路未表示']);
+  }
+  $('facilityInfo').innerHTML = info.map(([key, value]) => `<p><b>${key}</b><br>${esc(value)}</p>`).join('');
   $('geoInfo').textContent = `${g.current ? '現在地' : g.byName ? '現場名から検索した位置' : '住所から検索した位置'}(${g.source}): ${g.title}(${g.lat.toFixed(5)}, ${g.lon.toFixed(5)})` +
     (g.byName ? ' ※現場名のみで検索したため、位置が正しいか地図で確認してください。' : '') +
     (g.count > 1 ? ` ※他に${g.count - 1}件の候補あり。位置が違う場合は番地まで入れて再検索してください。` : '');
@@ -729,55 +901,56 @@ function render() {
   $('nearInfo').textContent = n3.length
     ? '検索地点から300 m以内の該当施設: ' + n3.map(s => `${s.name}(${Math.round(s.dist)}m)`).join('、')
     : '300 m以内の該当施設は取得済みデータから確認できません。';
-  let rows = '';
-  if (cands.length) {
-    const isSel = c => !!best && mode !== 'wait' && (c === best || c.s === best.s);
-    rows = cands.map((c, i) => `<tr class="${isSel(c) ? 'best' : ''}">
-      <td>${isSel(c) ? '★' : ''}${i + 1}</td>
-      <td>${esc(c.s.name)}</td><td>${esc(c.s.address)}</td>
-      <td>${fmtDist(c.s.dist)}</td>
-      <td>${c.route ? fmtDist(c.route.meters) + '(約' + Math.max(1, Math.round(c.route.sec / 60)) + '分)' : (c.err ? '取得失敗' : '—')}</td>
-      <td>${esc(typeOf(c.s))} / ${esc(facilityUse(c.s))}${c.s.approximate ? ' / 位置要確認' : ''}${c.s.extra || c.s.official ? '<div class="note">' + esc((c.s.official ? '' : (c.s.town ? c.s.town + 'の独自指定 / ' : '市町村の独自指定 / ')) + (c.s.src ? '出典: ' + c.s.src : '') + (c.s.note ? ' / ' + c.s.note : '')) + '</div>' : ''}</td>
-      <td>${isSel(c) ? '<span class="badge b-info">表示中</span>' : `<button class="sub pick" data-i="${i}" style="padding:4px 10px;font-size:12px;white-space:nowrap">この場所で作成</button>`}</td></tr>`).join('');
-  } else rows = `<tr><td colspan="7">${esc(resultText())}</td></tr>`;
-  const wide = state.wide || [];
-  if (wide.length) {
-    rows += wide.map((c, i) => {
-      const selected = best && (c === best || c.s === best.s);
-      return `<tr class="${selected ? 'best' : ''}" style="background:#fff7ed">
-        <td>${selected ? '★' : ''}${cands.length + i + 1}</td>
-        <td><span class="badge b-warn">広域</span>${esc(c.s.name)}</td><td>${esc(c.s.address)}</td>
-        <td>${fmtDist(c.s.dist)}</td>
-        <td>${c.route ? fmtDist(c.route.meters) + '(約' + Math.max(1, Math.round(c.route.sec / 60)) + '分)' : (c.err ? '取得失敗' : '—')}</td>
-        <td>広域避難場所 / ${esc(facilityUse(c.s))}${c.s.approximate ? ' / 位置要確認' : ''}</td>
-        <td>${selected ? '<span class="badge b-info">表示中</span>' : `<button class="sub pick" data-w="${i}" style="padding:4px 10px;font-size:12px;white-space:nowrap">この場所で作成</button>`}</td></tr>`;
-    }).join('');
-  } else rows += '<tr><td colspan="7">広域避難場所：約8 km以内に見つかりませんでした（大規模な火事に対応する広い避難場所）</td></tr>';
-  $('tbl').innerHTML = '<tr><th>順位</th><th>避難場所</th><th>住所</th><th>直線距離</th><th>徒歩(実距離)</th><th>種別・対応災害</th><th>ルート図</th></tr>' + rows;
+}
+
+function candidateRows(list, wide) {
+  const { best, mode } = state;
+  return list.map((c, i) => {
+    const selected = wide ? c === best : best && mode !== 'wait' && !best.wide && (c === best || c.s === best.s);
+    const distance = c.route ? walkTime(c.route) + '・' + fmtDist(c.route.meters) : '直線 ' + fmtDist(c.s.dist);
+    return `<button class="pick" data-${wide ? 'w' : 'i'}="${i}"${selected ? ' disabled aria-current="true"' : ''}>
+      <span class="number">${i + 1}</span>
+      <span>${esc(c.s.name)}<span class="note">${distance}</span></span>
+      ${selected ? '<span class="selected">表示中</span>' : ''}
+    </button>`;
+  }).join('');
+}
+
+function render() {
+  renderDestination();
+  $('tbl').innerHTML = candidateRows(state.cands, false) || '近くに見つかりませんでした';
+  $('wideTbl').innerHTML = candidateRows(state.wide || [], true) || '8km以内に見つかりませんでした';
+}
+function disablePicks(disabled) {
+  document.querySelectorAll('#tbl .pick, #wideTbl .pick').forEach(b => b.disabled = disabled || b.hasAttribute('aria-current'));
 }
 // 候補の中から避難先を選び直す(徒歩ルートが未取得ならここで調べる)。地図・メモ・判定文も作り直す
 async function selectCand(i, fromWide) {
   const c = state && (fromWide ? state.wide : state.cands)[i]; if (!c || $('goBtn').disabled) return;
   $('goBtn').disabled = true;
-  document.querySelectorAll('#tbl .pick').forEach(b => b.disabled = true);
+  disablePicks(true);
   try {
     if (!c.route && c.canRoute) {
       setStatus('徒歩ルートを検索中…');
       try { c.route = await walkRoute(state.site, c.s); c.err = null; } catch (e) { c.err = e.message; }
     }
     state.best = c; state.mode = 'route';
-    render(); $('memo').value = memoText();
+    render(); disablePicks(true); $('memo').value = memoText();
+    $('judge').focus({ preventScroll: true });
+    $('judge').scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     setStatus('地図を描画中…');
     await drawMap(state.site, state.cands.filter(x => x !== c), c, false); drawMemo();
     setStatus('完了');
   } catch (e) { setStatus('エラー: ' + e.message); render(); }
-  finally { $('goBtn').disabled = false; }
+  finally { $('goBtn').disabled = false; disablePicks(false); }
 }
-$('tbl').addEventListener('click', ev => {
+function onPick(ev) {
   const b = ev.target.closest && ev.target.closest('.pick'); if (!b || b.disabled) return;
   if (b.dataset.w !== undefined) selectCand(+b.dataset.w, true);
   else if (b.dataset.i !== undefined) selectCand(+b.dataset.i);
-});
+}
+$('tbl').addEventListener('click', onPick);
+$('wideTbl').addEventListener('click', onPick);
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
 // ---------- コピー・保存 ----------
@@ -913,7 +1086,7 @@ function savedNaviApp() {
 }
 function updateNavi() {
   const enabled = !!naviDestination();
-  $('naviBtn').disabled = !enabled;
+  $('naviBtn').hidden = $('naviBtn').disabled = !enabled;
   $('naviOther').hidden = !android || !enabled;
   $('naviChange').hidden = !ios || !savedNaviApp();
 }
@@ -954,6 +1127,7 @@ let showGuide = ios || android;
 try { if (localStorage.getItem('hinanInstallDismissed') === '1') showGuide = false; } catch (_) {}
 try { if (sessionStorage.getItem('hinanInstallLater') === '1') showGuide = false; } catch (_) {}
 let installPrompt = null;
+let stepsOpen = false;
 function updateInstallGuide() {
   const installed = standalone.matches || !!navigator.standalone;
   $('showInstall').hidden = installed;
@@ -963,24 +1137,32 @@ function updateInstallGuide() {
   $('openSafari').hidden = !ios;
   $('openChrome').hidden = !android;
   $('iosSteps').hidden = !desktop && (!ios || browserSteps);
-  $('androidSteps').hidden = !desktop && (!android || browserSteps || !!installPrompt);
+  $('androidSteps').hidden = !desktop && (!android || browserSteps);
   $('installBtn').hidden = !android || browserSteps || !installPrompt;
-  $('shareHint').hidden = !ios || browserSteps || $('installGuide').hidden;
+  $('installSteps').hidden = !stepsOpen;
+  $('installMore').hidden = stepsOpen || !$('installBtn').hidden;
+  $('installMore').setAttribute('aria-expanded', String(stepsOpen));
+  $('shareHint').hidden = !stepsOpen || !ios || browserSteps || $('installGuide').hidden;
 }
 updateInstallGuide();
 if (ios && !browserSteps && 'IntersectionObserver' in window) {
   // 検索や地図の操作中は矢印を重ねない
   new IntersectionObserver(([entry]) => {
-    $('shareHint').hidden = !entry.isIntersecting || $('installGuide').hidden;
+    $('shareHint').hidden = !stepsOpen || !entry.isIntersecting || $('installGuide').hidden;
   }).observe($('iosSteps'));
 }
 if (standalone.addEventListener) standalone.addEventListener('change', updateInstallGuide);
 else standalone.addListener(updateInstallGuide);
 $('showInstall').onclick = () => {
   showGuide = true;
+  stepsOpen = true;
   updateInstallGuide();
   $('installGuide').focus();
   $('installGuide').scrollIntoView();
+};
+$('installMore').onclick = () => {
+  stepsOpen = true;
+  updateInstallGuide();
 };
 $('installLater').onclick = () => {
   try { sessionStorage.setItem('hinanInstallLater', '1'); } catch (_) {}
